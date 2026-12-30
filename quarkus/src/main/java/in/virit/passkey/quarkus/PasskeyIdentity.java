@@ -25,6 +25,10 @@ import java.util.Map;
 @ApplicationScoped
 public class PasskeyIdentity implements SecurityIdentityAugmentor, HttpSecurityPolicy {
 
+    /** Creates the CDI bean that resolves passkey sessions for HTTP authorization. */
+    public PasskeyIdentity() {
+    }
+
     static final String REGISTRATION_ID = PasskeyIdentity.class.getName() + ".registrationId";
     private static final String USERNAME = PasskeyIdentity.class.getName() + ".username";
 

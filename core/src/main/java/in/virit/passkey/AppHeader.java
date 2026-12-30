@@ -16,6 +16,11 @@ public class AppHeader implements SignInHeader {
 
     private final PasskeySettings settings;
 
+    /**
+     * Creates the default sign-in header.
+     *
+     * @param settings application name and icon settings
+     */
     public AppHeader(PasskeySettings settings) {
         this.settings = settings;
     }

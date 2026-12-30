@@ -47,6 +47,10 @@ import java.util.List;
 @EnableConfigurationProperties(PasskeyProperties.class)
 public class PasskeyAutoConfiguration {
 
+    /** Creates the configuration that Spring Boot loads for passkey support. */
+    public PasskeyAutoConfiguration() {
+    }
+
     private static final List<Class<? extends Component>> VIEWS = List.of(LoginView.class, LogoutView.class,
             RegisterView.class, AccountView.class, UsersView.class);
 

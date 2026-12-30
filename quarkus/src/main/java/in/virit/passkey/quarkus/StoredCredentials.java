@@ -27,6 +27,10 @@ import java.util.Set;
 @Blocking
 public class StoredCredentials implements WebAuthnUserProvider {
 
+    /** Creates the WebAuthn provider that CDI connects to the user store. */
+    public StoredCredentials() {
+    }
+
     @Inject
     UserStore users;
 

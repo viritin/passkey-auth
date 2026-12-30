@@ -25,9 +25,17 @@ import static in.virit.passkey.Texts.text;
 @Route(value = "register", autoLayout = false)
 public class RegisterView extends StandalonePage implements BeforeEnterObserver, HasDynamicTitle {
 
+    /** Store used to resolve the link when the URL fragment arrives. */
     private final UserStore users;
+    /** Header factory for valid and invalid invitation pages. */
     private final SignInHeader header;
 
+    /**
+     * Creates the invitation landing page.
+     *
+     * @param users  store for resolving the invitation
+     * @param header factory for the application header
+     */
     public RegisterView(UserStore users, SignInHeader header) {
         this.users = users;
         this.header = header;

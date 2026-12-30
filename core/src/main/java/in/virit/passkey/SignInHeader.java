@@ -19,6 +19,6 @@ import com.vaadin.flow.component.Component;
 @FunctionalInterface
 public interface SignInHeader {
 
-    /** A new component each time, as each page needs its own; null for nothing. */
+    /** {@return a fresh component for each page, or {@code null} to omit the header} */
     Component create();
 }

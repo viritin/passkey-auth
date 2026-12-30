@@ -35,6 +35,10 @@ import java.util.function.Supplier;
 @ApplicationScoped
 public class PasskeyRoutes {
 
+    /** Creates the route handler whose dependencies Quarkus injects at startup. */
+    public PasskeyRoutes() {
+    }
+
     static final String SIGN_IN_PATH = "/passkey/sign-in";
 
     private static final Logger LOG = Logger.getLogger(PasskeyRoutes.class);

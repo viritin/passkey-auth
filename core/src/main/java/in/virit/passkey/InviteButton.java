@@ -30,15 +30,25 @@ public class InviteButton extends Button {
     /** How long a freshly minted invitation stays valid. */
     public static final Duration DEFAULT_VALIDITY = Duration.ofDays(1);
 
+    /**
+     * Creates a button for administrators to issue a link with {@link #DEFAULT_VALIDITY}.
+     *
+     * @param user    account to invite
+     * @param users   store that issues the invitation
+     * @param appName application name shown when sharing the link
+     */
     public InviteButton(User user, UserStore users, String appName) {
         super(text("invite.button"), VaadinIcon.SHARE.create());
         addClickListener(e -> offer(user, users, DEFAULT_VALIDITY, appName));
     }
 
     /**
-     * Creates an invitation for the user and opens the share/copy dialog. Exposed
-     * statically so a "create user" flow can offer the link right away, without a
-     * button of its own.
+     * Checks administrator access and offers a new invitation in a sharing dialog.
+     *
+     * @param user     account to invite
+     * @param users    store that issues the invitation
+     * @param validity lifetime of the new link
+     * @param appName  application name shown when sharing the link
      */
     public static void offer(User user, UserStore users, Duration validity, String appName) {
         try {

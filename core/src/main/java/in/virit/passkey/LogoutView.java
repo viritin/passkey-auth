@@ -20,8 +20,14 @@ import static in.virit.passkey.Texts.text;
 @Menu(title = "Sign out", icon = "vaadin:sign-out", order = 91)
 public class LogoutView extends Div implements BeforeEnterObserver, HasDynamicTitle {
 
+    /** Provider of the framework sign-out URL. */
     private final PasskeyPlatform platform;
 
+    /**
+     * Creates the sign-out page.
+     *
+     * @param platform provider of the sign-out endpoint
+     */
     public LogoutView(PasskeyPlatform platform) {
         this.platform = platform;
     }

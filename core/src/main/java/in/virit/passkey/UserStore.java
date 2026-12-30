@@ -23,10 +23,13 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * One JSON file per account, including its latest invitation. Changing a passkey
- * and spending its invitation is a single atomic replacement. For one server
- * process only. Reads, including those on the Quarkus event loop, never wait
- * for disk IO. All mutations share the store lock and publish after the IO.
+ * Stores one JSON file per account, including its latest invitation. Use a single
+ * store in one server process per directory. Reads use in-memory indexes. Writes
+ * are serialized and become visible after atomic file replacement.
+ * <p>
+ * Public mutations are for trusted server code. Callers must authorize the
+ * operation and validate usernames before provisioning accounts. Use
+ * {@link Registration} for browser registration requests.
  */
 public class UserStore {
 
@@ -65,6 +68,12 @@ public class UserStore {
         }
     }
 
+    /**
+     * Loads accounts and upgrades older records that lack an account ID.
+     *
+     * @param root      directory containing the {@code users} subdirectory
+     * @param onDeleted callback invoked after an account has been removed
+     */
     public UserStore(Path root, Consumer<UserDeleted> onDeleted) {
         this.root = root;
         this.onDeleted = onDeleted;
@@ -99,11 +108,22 @@ public class UserStore {
         }
     }
 
+    /**
+     * Looks up an account by name.
+     *
+     * @param username exact login name
+     * @return the account if present
+     */
     public Optional<User> find(String username) {
         return Optional.ofNullable(accounts.get(username)).map(Account::user);
     }
 
-    /** A session is valid only while the exact passkey used to open it is still enrolled. */
+    /**
+     * A session is valid only while the exact passkey used to open it is still enrolled.
+     *
+     * @param id server-side {@link Credential#registrationId()} from the session
+     * @return the current account if the passkey is still enrolled
+     */
     public Optional<User> findByRegistrationId(String id) {
         return id == null ? Optional.empty() : Optional.ofNullable(nameByRegistration.get(id))
                 .flatMap(this::find).filter(user -> user.credentials().stream()
@@ -119,15 +139,27 @@ public class UserStore {
                 .orElseThrow(() -> new RefusedException("users.gone", expected.username()));
     }
 
-    /** Names differing only in case would share a file on some file systems. */
+    /**
+     * Names differing only in case would share a file on some file systems.
+     *
+     * @param username proposed login name
+     * @return whether the name is taken, ignoring case
+     */
     public boolean taken(String username) {
         return accounts.keySet().stream().anyMatch(username::equalsIgnoreCase);
     }
 
+    /** {@return all accounts, including those awaiting their first passkey, in unspecified order} */
     public List<User> all() {
         return accounts.values().stream().map(Account::user).toList();
     }
 
+    /**
+     * Locates the passkey presented during sign-in.
+     *
+     * @param credentialId WebAuthn credential ID
+     * @return the passkey and its owner if still enrolled
+     */
     public Optional<Located> findByCredentialId(String credentialId) {
         return Optional.ofNullable(nameByCredential.get(credentialId)).flatMap(this::find)
                 .flatMap(u -> u.credentials().stream()
@@ -135,19 +167,34 @@ public class UserStore {
                         .map(c -> new Located(u.username(), c)));
     }
 
+    /**
+     * Looks up the current roles of an account.
+     *
+     * @param username exact login name
+     * @return its roles, or an empty set for an unknown account
+     */
     public Set<String> rolesFor(String username) {
         return find(username).map(User::roles).orElseGet(Set::of);
     }
 
+    /** {@return whether any account has an enrolled passkey} */
     public boolean hasAnyCredential() {
         return accounts.values().stream().anyMatch(a -> !a.user().credentials().isEmpty());
     }
 
+    /** {@return the number of accounts, including those awaiting their first passkey} */
     public int count() {
         return accounts.size();
     }
 
-    /** Trusted server-side provisioning. Views use the checked operations below. */
+    /**
+     * Creates an account or updates its profile, preserving any enrolled passkeys.
+     *
+     * @param username    the account's login name
+     * @param displayName the name shown to the user
+     * @param roles       the complete set of application roles
+     * @throws RefusedException if a name differs only in case or the last active administrator would be demoted
+     */
     public synchronized void ensureUser(String username, String displayName, Set<String> roles) {
         if (find(username).isPresent()) {
             updateProfile(username, displayName, roles);
@@ -156,6 +203,14 @@ public class UserStore {
         }
     }
 
+    /**
+     * Replaces the display name and roles of an existing account.
+     *
+     * @param username    the account's login name
+     * @param displayName the name shown to the user
+     * @param roles       the complete set of application roles
+     * @throws RefusedException if the account is missing or the last active administrator would be demoted
+     */
     public synchronized void updateProfile(String username, String displayName, Set<String> roles) {
         User user = find(username).orElseThrow(() -> new RefusedException("users.gone", username));
         if (!roles.contains(User.ADMIN) && isOnlyAdmin(user)) {
@@ -164,7 +219,12 @@ public class UserStore {
         save(user.withProfile(displayName, roles), accounts.get(username).invite());
     }
 
-    /** An invited administrator without a passkey cannot take over. */
+    /**
+     * An invited administrator without a passkey cannot take over.
+     *
+     * @param user account to check
+     * @return whether this is the only administrator with an enrolled passkey
+     */
     public boolean isOnlyAdmin(User user) {
         return canAdminister(user) && accounts.values().stream().map(Account::user)
                 .noneMatch(other -> !other.username().equals(user.username()) && canAdminister(other));
@@ -174,6 +234,14 @@ public class UserStore {
         return user.isAdmin() && !user.credentials().isEmpty();
     }
 
+    /**
+     * Creates an account without passkeys if its name is free.
+     *
+     * @param username    the account's login name
+     * @param displayName the name shown to the user
+     * @param roles       the complete set of application roles
+     * @return whether the account was created
+     */
     public synchronized boolean createIfAbsent(String username, String displayName, Set<String> roles) {
         if (taken(username)) {
             return false;
@@ -182,6 +250,14 @@ public class UserStore {
         return true;
     }
 
+    /**
+     * Adds an enrollment directly. Use {@link Registration#complete} for invitations
+     * so that the store also checks eligibility and consumes the link.
+     *
+     * @param username   exact login name
+     * @param credential verified passkey with a unique credential ID
+     * @throws RefusedException if the account is missing
+     */
     public synchronized void addCredential(String username, Credential credential) {
         User user = find(username).orElseThrow(() -> new RefusedException("users.gone", username));
         save(user.withAdded(credential), accounts.get(username).invite());
@@ -199,6 +275,12 @@ public class UserStore {
         return registered;
     }
 
+    /**
+     * Updates the counter if the passkey is still enrolled.
+     *
+     * @param credentialId WebAuthn credential ID
+     * @param counter      new signature counter
+     */
     public synchronized void updateCounter(String credentialId, long counter) {
         findByCredentialId(credentialId).ifPresent(located -> {
             Account account = accounts.get(located.username());
@@ -210,6 +292,12 @@ public class UserStore {
         });
     }
 
+    /**
+     * Deletes the account, its passkeys and its invitation if present.
+     *
+     * @param username exact login name
+     * @throws RefusedException if this is the last administrator with a passkey
+     */
     public synchronized void delete(String username) {
         find(username).ifPresent(this::delete);
     }
@@ -230,6 +318,11 @@ public class UserStore {
         onDeleted.accept(new UserDeleted(name));
     }
 
+    /**
+     * Notification sent after account deletion.
+     *
+     * @param username login name of the deleted account
+     */
     public record UserDeleted(String username) {
     }
 
@@ -311,12 +404,27 @@ public class UserStore {
 
     // --- invites ---------------------------------------------------------
 
-    /** Trusted server-side provisioning. Only the latest link remains valid. */
+    /**
+     * Issues a new link for an existing account, invalidating any earlier link.
+     * Use {@link #updateProfile} to change the account before issuing the link.
+     *
+     * @param username    exact login name
+     * @param displayName ignored, the stored display name is used
+     * @param roles       ignored, the stored roles are used
+     * @param validFor    lifetime of the link from now
+     * @return the invitation including its secret
+     * @throws RefusedException if the account is missing
+     */
     public synchronized InviteToken createInvite(String username, String displayName, Set<String> roles, Duration validFor) {
         User user = find(username).orElseThrow(() -> new RefusedException("users.gone", username));
         return invite(user, validFor);
     }
 
+    /**
+     * Marks a matching invitation as used without enrolling a passkey.
+     *
+     * @param token invitation secret
+     */
     public synchronized void consumeInvite(String token) {
         accountForInvite(token).ifPresent(account -> save(account.user(), account.invite().consumed()));
     }
@@ -328,6 +436,13 @@ public class UserStore {
         return new Account(user, invite).link(token);
     }
 
+    /**
+     * Looks up the latest invitation. Check {@link InviteToken#valid()} before
+     * accepting it, as expired and consumed invitations can still be found.
+     *
+     * @param token invitation secret
+     * @return the matching invitation if it has not been replaced or removed
+     */
     public Optional<InviteToken> findInvite(String token) {
         return accountForInvite(token).map(account -> account.link(token));
     }
@@ -349,6 +464,7 @@ public class UserStore {
 
     // --- paths & IO ------------------------------------------------------
 
+    /** {@return the directory containing the {@code users} subdirectory} */
     public Path root() {
         return root;
     }
@@ -413,6 +529,12 @@ public class UserStore {
         return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    /**
+     * A passkey matched by its WebAuthn credential ID.
+     *
+     * @param username   login name of its owner
+     * @param credential enrolled passkey
+     */
     public record Located(String username, Credential credential) {
     }
 }

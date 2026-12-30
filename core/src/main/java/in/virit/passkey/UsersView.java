@@ -43,11 +43,21 @@ import static in.virit.passkey.Texts.text;
 @Menu(title = "Users", icon = "vaadin:users", order = 5)
 public class UsersView extends VerticalLayout implements HasDynamicTitle {
 
+    /** Store that rechecks administrator access on each change. */
     private final UserStore users;
+    /** Source of the roles offered in the account forms. */
     private final AuthConfig auth;
+    /** Application name included in shared invitations. */
     private final String appName;
+    /** Account list refreshed after changes. */
     private final UserGrid grid = new UserGrid();
 
+    /**
+     * Creates the administrator view for managing accounts.
+     *
+     * @param users store for accounts and invitations
+     * @param auth  application name and assignable roles
+     */
     public UsersView(UserStore users, AuthConfig auth) {
         this.users = users;
         this.auth = auth;

@@ -20,33 +20,41 @@ public class AuthConfig {
     private final UserStore users;
     private final SetupCode setupCode;
 
+    /**
+     * Resolves settings against the registered accounts.
+     *
+     * @param settings platform configuration
+     * @param users    store used to detect first-administrator setup
+     */
     public AuthConfig(PasskeySettings settings, UserStore users) {
         this.settings = settings;
         this.users = users;
         this.setupCode = new SetupCode(settings);
     }
 
+    /** {@return whether passkey authentication is enabled} */
     public boolean authEnabled() {
         return settings.enabled();
     }
 
-    /** True when anyone may create an account for themselves on the sign-in page. */
+    /** {@return whether anyone may register as an ordinary user} */
     public boolean openRegistration() {
         return settings.enabled() && settings.openRegistration();
     }
 
+    /** {@return the policy for views without an access annotation} */
     public ViewAccess.DefaultAccess defaultAccess() {
         return settings.defaultAccess();
     }
 
-    /** The roles an administrator can hand out: administrator first, then the application's own. */
+    /** {@return the administrator role followed by distinct application roles, excluding the implicit user role} */
     public List<String> assignableRoles() {
         return Stream.concat(Stream.of(User.ADMIN), settings.roles().stream().map(String::trim))
                 .filter(role -> !role.isEmpty() && !role.equals(User.USER))
                 .distinct().toList();
     }
 
-    /** What to call the application: its name, or else the host it is at. */
+    /** {@return the configured application name, falling back to the host of the public origin} */
     public String appName() {
         return settings.appName().orElseGet(() -> URI.create(settings.origin()).getHost());
     }
@@ -56,10 +64,12 @@ public class AuthConfig {
         return settings.language().orElse(null);
     }
 
+    /** {@return the account limit enforced during open registration} */
     public int maxUsers() {
         return settings.maxUsers();
     }
 
+    /** {@return the retention period from first enrollment, or empty to keep accounts indefinitely} */
     public Optional<Duration> accountRetention() {
         return settings.accountRetention();
     }
@@ -79,11 +89,10 @@ public class AuthConfig {
     }
 
     /**
-     * True while sign-in is required but no passkey has been registered yet: the
-     * one window in which the first administrator may enroll without an invite,
-     * by giving the {@link SetupCode}.
-     * Never with open registration, where the first visitor would otherwise
-     * become the administrator.
+     * First-administrator setup requires sign-in to be enabled, open registration
+     * to be disabled and no passkeys to be enrolled.
+     *
+     * @return whether the first administrator may enroll using the setup code
      */
     public boolean bootstrapMode() {
         return settings.enabled() && !settings.openRegistration() && !users.hasAnyCredential();

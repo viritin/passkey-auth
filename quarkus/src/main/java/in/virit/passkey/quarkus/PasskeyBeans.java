@@ -24,6 +24,10 @@ import jakarta.inject.Singleton;
 @ApplicationScoped
 public class PasskeyBeans {
 
+    /** Creates the CDI producer for the shared passkey services. */
+    public PasskeyBeans() {
+    }
+
     @Produces
     @Singleton
     UserStore userStore(PasskeyConfig config, Event<UserStore.UserDeleted> deleted) {
@@ -74,8 +78,13 @@ public class PasskeyBeans {
         access.install(event);
     }
 
+    /** Exposes the Quarkus request identity and WebAuthn endpoints to the shared views. */
     @Singleton
     public static class QuarkusPlatform implements PasskeyPlatform {
+
+        /** Creates the adapter for CDI injection. */
+        public QuarkusPlatform() {
+        }
 
         private static final Endpoints ENDPOINTS = new Endpoints("/q/webauthn/login-options-challenge", "GET",
                 PasskeyRoutes.SIGN_IN_PATH, "/q/webauthn/logout");

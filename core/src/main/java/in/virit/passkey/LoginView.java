@@ -45,6 +45,14 @@ public class LoginView extends StandalonePage implements BeforeEnterObserver, Ha
     /** Shown while there is no administrator, otherwise null. */
     private SignUpCard firstAdmin;
 
+    /**
+     * Creates the sign-in page and any available registration form.
+     *
+     * @param auth         sign-in and registration settings
+     * @param registration service for checking registration requests
+     * @param platform     framework endpoints for sign-in
+     * @param header       factory for the application header
+     */
     public LoginView(AuthConfig auth, Registration registration, PasskeyPlatform platform, SignInHeader header) {
         if (auth.bootstrapMode()) {
             auth.announceSetup();
@@ -58,8 +66,9 @@ public class LoginView extends StandalonePage implements BeforeEnterObserver, Ha
     }
 
     /**
-     * Sends a visitor who needs to sign in to this page,
-     * and back to the view they asked for once signed in.
+     * Forwards the visitor to sign-in and remembers the requested path.
+     *
+     * @param event navigation that requires authentication
      */
     public static void rerouteToSignIn(BeforeEnterEvent event) {
         event.forwardTo("login", QueryParameters.of(CONTINUE, event.getLocation().getPath()));

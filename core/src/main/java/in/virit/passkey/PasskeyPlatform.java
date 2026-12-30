@@ -7,17 +7,23 @@ package in.virit.passkey;
  */
 public interface PasskeyPlatform {
 
-    /** Who is behind the request being handled. */
+    /** {@return the visitor identity available to the framework for this request} */
     Visitor visitor();
 
-    /** The framework's own addresses. */
+    /** {@return the framework endpoints used by the browser} */
     Endpoints endpoints();
 
+    /** Authentication state reported by the framework. */
     sealed interface Visitor {
-        /** The server-side id of the passkey registration used to sign in. */
+        /**
+         * A visitor authenticated with a passkey.
+         *
+         * @param registrationId server-side {@link Credential#registrationId()} used to sign in
+         */
         record SignedIn(String registrationId) implements Visitor {
         }
 
+        /** A request known to have no signed-in user. */
         record Anonymous() implements Visitor {
         }
 
@@ -29,9 +35,10 @@ public interface PasskeyPlatform {
     /**
      * Where the browser signs in and out.
      *
-     * @param signIn              answers 404 to a passkey nobody here has, see {@link UnknownPasskeyException}
-     * @param signInOptionsMethod {@code GET} or {@code POST}
-     * @param signOut             opened as a page; ends the sign-in and goes to the front page
+     * @param signInOptions       endpoint that issues the sign-in challenge
+     * @param signInOptionsMethod HTTP method for obtaining the challenge, either {@code GET} or {@code POST}
+     * @param signIn              endpoint that verifies the response and returns 404 for an unknown passkey
+     * @param signOut             page that ends the session and redirects to the front page
      */
     record Endpoints(String signInOptions, String signInOptionsMethod, String signIn, String signOut) {
     }

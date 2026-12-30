@@ -29,9 +29,18 @@ import static in.virit.passkey.Texts.text;
 @Menu(title = "My account", icon = "vaadin:user", order = 89)
 public class AccountView extends VerticalLayout implements HasDynamicTitle {
 
+    /** Store that rechecks account ownership on each action. */
     private final UserStore users;
+    /** Sign-out endpoint used when the current enrollment is removed. */
     private final PasskeyPlatform platform;
 
+    /**
+     * Shows the signed-in user their account and passkeys.
+     *
+     * @param users    store for the current account
+     * @param expiry   service for displaying the account expiry time
+     * @param platform framework endpoints for sign-out
+     */
     public AccountView(UserStore users, AccountExpiry expiry, PasskeyPlatform platform) {
         this.users = users;
         this.platform = platform;

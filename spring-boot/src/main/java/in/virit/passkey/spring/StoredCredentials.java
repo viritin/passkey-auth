@@ -82,7 +82,7 @@ class StoredCredentials implements UserCredentialRepository {
                 .credentialType(PublicKeyCredentialType.PUBLIC_KEY)
                 .credentialId(Bytes.fromBase64(credential.credentialId()))
                 .userEntityUserId(userId(credential.registrationId()))
-                .publicKey(new ImmutablePublicKeyCose(converter.getCborConverter()
+                .publicKey(new ImmutablePublicKeyCose(converter.getCborMapper()
                         .writeValueAsBytes(attested(credential.attestationObject()).getCOSEKey())))
                 .signatureCount(credential.counter())
                 .transports(Set.of())
@@ -93,7 +93,7 @@ class StoredCredentials implements UserCredentialRepository {
     }
 
     private AttestedCredentialData attested(byte[] attestationObject) {
-        return converter.getCborConverter().readValue(attestationObject, AttestationObject.class)
+        return converter.getCborMapper().readValue(attestationObject, AttestationObject.class)
                 .getAuthenticatorData().getAttestedCredentialData();
     }
 

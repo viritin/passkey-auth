@@ -6,6 +6,7 @@ package in.virit.passkey;
  */
 public class RefusedException extends IllegalStateException {
 
+    /** Message key used to localize the refusal for the visitor. */
     private final String key;
     private final transient Object[] values;
 

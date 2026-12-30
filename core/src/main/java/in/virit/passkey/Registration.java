@@ -8,15 +8,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
- * Who may register a passkey, and for which account: someone with a valid
- * invitation, once the first administrator in {@link AuthConfig#bootstrapMode()}
- * with the {@link SetupCode},
- * or anyone claiming a free username under {@link AuthConfig#openRegistration()}.
+ * Authorizes passkey enrollment. An invitation selects an existing account
+ * on the server. Without an invitation, only the first administrator with
+ * the setup code in {@link AuthConfig#bootstrapMode()} or a new user under
+ * {@link AuthConfig#openRegistration()} may enroll.
  * <p>
- * The platform's registration endpoints ask {@link #begin} before they give the
- * browser a challenge, let the framework verify the answer, and hand the passkey to
- * {@link #complete}. The username always comes from the server-side invitation when
- * there is one, never from the request.
+ * Registration endpoints call {@link #begin} before issuing a challenge.
+ * Once the framework has verified the response, they pass the credential
+ * to {@link #complete}.
  */
 public class Registration {
 
@@ -49,22 +48,42 @@ public class Registration {
     private record PendingName(String displayName, Instant at) {
     }
 
+    /**
+     * Creates the registration service.
+     *
+     * @param auth  registration policy and initial setup code
+     * @param users store for accounts and invitations
+     */
     public Registration(AuthConfig auth, UserStore users) {
         this.auth = auth;
         this.users = users;
     }
 
-    /** What the browser asks for; anything but the token may be missing or made up. */
+    /**
+     * Untrusted input from a registration request.
+     *
+     * @param token       invitation secret, or {@code null} for setup or open registration
+     * @param username    requested login name, ignored for invitations
+     * @param displayName optional name supplied when requesting a challenge
+     * @param setupCode   code required for the first administrator
+     */
     public record Request(String token, String username, String displayName, String setupCode) {
     }
 
-    /** The account a passkey may be registered for. */
+    /**
+     * The account a passkey may be registered for.
+     *
+     * @param username    login name to bind to the challenge
+     * @param displayName name for the authenticator to display
+     */
     public record Account(String username, String displayName) {
     }
 
     /**
-     * The account to create a challenge for.
+     * Checks whether registration may start.
      *
+     * @param request input for the challenge
+     * @return the account to use in the creation options
      * @throws RefusedException if this visitor may not register
      */
     public Account begin(Request request) {
@@ -74,11 +93,13 @@ public class Registration {
     }
 
     /**
-     * Adds a passkey, already verified by the framework, to its account, creating the
-     * account when it is new and spending the invitation. Asks again who may register:
-     * of two people using the same chance at once, only the first gets through.
+     * Rechecks eligibility, saves the verified passkey and consumes any invitation
+     * in the same store operation.
      *
-     * @throws RefusedException if this visitor may no longer register
+     * @param request    input for the registration response
+     * @param credential passkey already verified by the framework
+     * @return the account including its new passkey
+     * @throws RefusedException if registration is no longer allowed or the passkey is already registered
      */
     public User complete(Request request, Credential credential) {
         User user = users.register(() -> target(request), credential, request.token());

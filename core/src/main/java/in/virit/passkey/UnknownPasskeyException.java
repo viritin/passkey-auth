@@ -8,6 +8,7 @@ package in.virit.passkey;
  */
 public class UnknownPasskeyException extends RefusedException {
 
+    /** Signals that the presented passkey has no matching enrollment. */
     public UnknownPasskeyException() {
         super("sign-in.unknown");
     }

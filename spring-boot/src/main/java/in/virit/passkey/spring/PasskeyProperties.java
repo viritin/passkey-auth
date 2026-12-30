@@ -11,10 +11,20 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The {@code passkey.*} properties; see {@link PasskeySettings} for what they mean.
+ * Spring Boot bindings for the {@code passkey.*} properties in {@link PasskeySettings}.
  *
- * @param origin the public address, such as {@code https://app.example.org}. Passkeys
- *               belong to its host name. The default is for development.
+ * @param enabled          whether to enable passkey authentication
+ * @param openRegistration whether visitors may create ordinary accounts
+ * @param maxUsers         account limit for open registration
+ * @param accountRetention lifetime from first enrollment, or {@code null} to keep accounts
+ * @param defaultAccess    policy for views without an access annotation
+ * @param roles            application roles offered to administrators
+ * @param appName          application name for sign-in and invitations
+ * @param appIcon          icon URL or Vaadin icon name for sign-in
+ * @param language         language code or {@code ui} to follow the UI locale
+ * @param usersDir         directory for accounts, passkeys and invitations
+ * @param origin           public URL such as {@code https://app.example.org}, defaulting to localhost for development
+ * @param setupCode        first administrator's code, or {@code null} to generate one at startup
  */
 @ConfigurationProperties("passkey")
 public record PasskeyProperties(

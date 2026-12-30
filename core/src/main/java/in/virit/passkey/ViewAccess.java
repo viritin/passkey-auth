@@ -31,7 +31,10 @@ public class ViewAccess {
 
     /** Who may open a view that carries no access annotation. */
     public enum DefaultAccess {
-        SIGNED_IN, PUBLIC
+        /** Require an authenticated account. */
+        SIGNED_IN,
+        /** Allow anonymous visitors. */
+        PUBLIC
     }
 
     private final AccessAnnotationChecker annotations = new AccessAnnotationChecker();
@@ -40,13 +43,24 @@ public class ViewAccess {
     private final UserStore users;
     private final PasskeyPlatform platform;
 
+    /**
+     * Creates the navigation guard.
+     *
+     * @param auth     default access policy and authentication settings
+     * @param users    store for checking current passkeys and roles
+     * @param platform provider of the request identity
+     */
     public ViewAccess(AuthConfig auth, UserStore users, PasskeyPlatform platform) {
         this.auth = auth;
         this.users = users;
         this.platform = platform;
     }
 
-    /** Starts guarding the application's UIs; called by the platform when Vaadin starts. */
+    /**
+     * Installs the navigation guard when Vaadin starts.
+     *
+     * @param event initialization event for the Vaadin service
+     */
     public void install(ServiceInitEvent event) {
         event.getSource().addUIInitListener(init -> {
             Texts.init(init.getUI(), auth.language());
@@ -73,7 +87,12 @@ public class ViewAccess {
         }
     }
 
-    /** True when the current visitor may open the view. */
+    /**
+     * Checks the access annotations on the target view or applies the default policy.
+     *
+     * @param view navigation target class
+     * @return whether the current visitor may open the view
+     */
     public boolean allowed(Class<?> view) {
         if (!auth.authEnabled()) {
             return !needsAccounts(view);
@@ -86,18 +105,17 @@ public class ViewAccess {
         return annotations.hasAccess(view, principal, role -> user.map(u -> u.roles().contains(role)).orElse(false));
     }
 
-    /**
-     * True when the current visitor may do what needs an account: they are signed
-     * in, or sign-in is not in use at all. For parts of a view that others see.
-     */
+    /** {@return whether the visitor has the user role or authentication is disabled} */
     public boolean signedIn() {
         return hasRole(User.USER);
     }
 
     /**
-     * True when the current visitor has the role, or sign-in is not in use at all.
-     * Reads the roles as they are now, so ask when building the view and again when
-     * carrying out the action.
+     * Checks current roles against the enrollment used to sign in. Repeat the check
+     * when performing an action, as permissions may have changed since rendering.
+     *
+     * @param role required role
+     * @return whether the visitor has the role or authentication is disabled
      */
     public boolean hasRole(String role) {
         return !auth.authEnabled() || CurrentUser.get().flatMap(users::findCurrent)
@@ -105,9 +123,12 @@ public class ViewAccess {
     }
 
     /**
-     * The same for a plain HTTP request, such as a REST endpoint serving files that
-     * a view shows: views are guarded by annotations, but their files need this.
-     * Takes the principal of the request; one whose account is gone has no roles.
+     * Checks the current roles by username for an HTTP request, for example when
+     * serving files outside Vaadin navigation.
+     *
+     * @param principal authenticated request principal, or {@code null} for an anonymous request
+     * @param role      required role
+     * @return whether the named account has the role or authentication is disabled
      */
     public boolean hasRole(Principal principal, String role) {
         return !auth.authEnabled() || principal != null && principal.getName() != null
@@ -115,8 +136,10 @@ public class ViewAccess {
     }
 
     /**
-     * True when the view belongs in the current visitor's menu: they may open it,
-     * and of the sign-in pages only the one that makes sense now is offered.
+     * Filters the sign-in and sign-out entries according to the current session.
+     *
+     * @param view navigation target class
+     * @return whether to include the view in the navigation menu
      */
     public boolean inMenu(Class<?> view) {
         if (view == RegisterView.class) {
@@ -132,8 +155,11 @@ public class ViewAccess {
     }
 
     /**
-     * What a view is called in the menu: this library's views in the visitor's
-     * language, any other as given.
+     * Localizes menu entries for the built-in views.
+     *
+     * @param view        navigation target class
+     * @param defaultText label supplied by the application
+     * @return the localized label or the supplied text for an application view
      */
     public String menuText(Class<?> view, String defaultText) {
         String key = view == LoginView.class ? "menu.sign-in" : view == LogoutView.class ? "menu.sign-out"

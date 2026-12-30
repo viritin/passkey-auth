@@ -24,6 +24,12 @@ public class AccountExpiry implements AutoCloseable {
 
     private ScheduledExecutorService executor;
 
+    /**
+     * Creates the expiry service. Call {@link #start()} to schedule checks.
+     *
+     * @param auth  account retention policy
+     * @param users store to check for expired accounts
+     */
     public AccountExpiry(AuthConfig auth, UserStore users) {
         this.auth = auth;
         this.users = users;
@@ -49,7 +55,12 @@ public class AccountExpiry implements AutoCloseable {
         }
     }
 
-    /** When this user's account is removed, if accounts expire at all. */
+    /**
+     * Calculates expiry from the first passkey, even if it has since been removed.
+     *
+     * @param user account to check
+     * @return the expiry time, or empty if retention is disabled or enrollment is pending
+     */
     public Optional<Instant> expiresAt(User user) {
         return auth.accountRetention().flatMap(retention -> Optional.ofNullable(user.firstRegisteredAt())
                 .map(first -> first.plus(retention)));
