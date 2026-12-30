@@ -88,12 +88,16 @@ class PasskeyFlowIT {
             String invitation = ada.locator("vaadin-dialog input[readonly]").inputValue();
             ada.getByRole(AriaRole.BUTTON, named("Close")).click();
             assertThat(ada.getByRole(AriaRole.BUTTON, named("Create user & invite link"))).isDisabled();
+            assertPasskeyCounts(ada, 1, 1);
 
             bob.navigate(invitation);
             assertThat(bob.getByRole(AriaRole.BUTTON, named("Create my passkey"))).isVisible();
             bob.keyboard().press("Enter");
             assertHeading(bob, "Guestbook");
             assertMenu(bob, "Guestbook", "Members", "My account", "Sign out");
+            // Bob's new passkey shows when Ada chooses the view again
+            menuItem(ada, "Users").click();
+            assertPasskeyCounts(ada, 2, 0);
             bob.getByLabel("Your message").fill("Hello");
             bob.getByLabel("Your message").blur();
             bob.getByRole(AriaRole.BUTTON, named("Send")).click();
@@ -273,6 +277,13 @@ class PasskeyFlowIT {
     /** The items in order, and no others; each also holds a hidden "Toggle child items". */
     private static void assertMenu(Page page, String... items) {
         assertThat(page.locator("vaadin-side-nav-item")).containsText(items);
+    }
+
+    /** How many of the listed users have one passkey, and how many have none. */
+    private static void assertPasskeyCounts(Page page, int withOne, int withNone) {
+        var exact = new Locator.GetByTextOptions().setExact(true);
+        assertThat(page.locator("vaadin-grid").getByText("1", exact)).hasCount(withOne);
+        assertThat(page.locator("vaadin-grid").getByText("0", exact)).hasCount(withNone);
     }
 
     private static Locator menuItem(Page page, String text) {

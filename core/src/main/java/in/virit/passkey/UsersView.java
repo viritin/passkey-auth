@@ -16,6 +16,8 @@ import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.dom.Style;
+import com.vaadin.flow.router.AfterNavigationEvent;
+import com.vaadin.flow.router.AfterNavigationObserver;
 import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
@@ -53,7 +55,6 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
 
         add(new H1(text("menu.users")));
         add(grid, new AddUserForm(), new LoginView.InsecureConnectionWarning());
-        grid.refresh();
     }
 
     /**
@@ -84,7 +85,7 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
      * screen, a phone, the details fold into a single column, so a row fits
      * without scrolling sideways.
      */
-    class UserGrid extends Grid<User> {
+    class UserGrid extends Grid<User> implements AfterNavigationObserver {
         /** Below this width the grid shows the compact columns. */
         private static final int COMPACT_BELOW_PX = 600;
 
@@ -100,6 +101,12 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
             summaryColumn.setVisible(false);
             addComponentColumn(RowActions::new).setAutoWidth(true).setFlexGrow(0);
             ResizeObserver.get().observe(this, size -> setCompact(size.width() < COMPACT_BELOW_PX));
+        }
+
+        /** Also when the view is open already and chosen again in the menu, which makes no new view. */
+        @Override
+        public void afterNavigation(AfterNavigationEvent event) {
+            refresh();
         }
 
         void refresh() {
