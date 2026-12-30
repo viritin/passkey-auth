@@ -64,8 +64,10 @@ public class AccountView extends VerticalLayout implements HasDynamicTitle {
             for (Credential credential : user.credentials()) {
                 add(new PasskeyRow(user, credential));
             }
-            add(new Button(text("account.add"), VaadinIcon.PLUS.create(), e -> change(() ->
-                    InviteButton.showOwnLink(users.inviteOwnDevice(user, InviteButton.DEFAULT_VALIDITY)))));
+            var addPasskey = new Button(text("account.add"), VaadinIcon.PLUS.create(), e -> change(() ->
+                    InviteButton.showOwnLink(users.inviteOwnDevice(user, InviteButton.DEFAULT_VALIDITY))));
+            addPasskey.getStyle().setMarginTop(".5rem");
+            add(addPasskey);
         }
 
         class PasskeyRow extends HorizontalLayout {
