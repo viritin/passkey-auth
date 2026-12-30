@@ -4,7 +4,7 @@
     <parent>
         <groupId>in.virit</groupId>
         <artifactId>passkey-auth-parent</artifactId>
-        <version>0.1.0</version>
+        <version>0.1.1-SNAPSHOT</version>
     </parent>
     <artifactId>passkey-auth-quarkus</artifactId>
     <name>Passkey Auth for Quarkus</name>

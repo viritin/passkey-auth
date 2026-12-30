@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>in.virit</groupId>
     <artifactId>passkey-auth-parent</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>Passkey Auth</name>
     <description>Passwordless sign-in with passkeys for Vaadin applications: sign-in, invitations,
@@ -29,7 +29,7 @@
         <url>https://github.com/viritin/passkey-auth</url>
         <connection>scm:git:https://github.com/viritin/passkey-auth.git</connection>
         <developerConnection>scm:git:ssh://git@github.com/viritin/passkey-auth.git</developerConnection>
-        <tag>passkey-auth-0.1.0</tag>
+        <tag>HEAD</tag>
     </scm>
     <issueManagement>
         <system>GitHub</system>
