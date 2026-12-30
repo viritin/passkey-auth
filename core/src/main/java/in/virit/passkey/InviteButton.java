@@ -28,7 +28,7 @@ import static in.virit.passkey.Texts.text;
 public class InviteButton extends Button {
 
     /** How long a freshly minted invitation stays valid. */
-    public static final Duration DEFAULT_VALIDITY = Duration.ofDays(7);
+    public static final Duration DEFAULT_VALIDITY = Duration.ofDays(1);
 
     public InviteButton(User user, UserStore users, String appName) {
         super(text("invite.button"), VaadinIcon.SHARE.create());
@@ -41,22 +41,34 @@ public class InviteButton extends Button {
      * button of its own.
      */
     public static void offer(User user, UserStore users, Duration validity, String appName) {
-        InviteToken invite = users.createInvite(user.username(), user.displayName(), user.roles(), validity);
+        try {
+            showInvite(users.inviteAsAdmin(user, validity), appName);
+        } catch (IllegalStateException refused) {
+            Notification.show(refused.getLocalizedMessage());
+        }
+    }
+
+    static void showOwnLink(InviteToken invite) {
+        showInvite(invite, null);
+    }
+
+    static void showInvite(InviteToken invite, String appName) {
         // The absolute URL needs the browser's location; fetch it, then show the dialog.
         UI.getCurrent().getPage().fetchCurrentURL(url -> {
-            String link = url.getProtocol() + "://" + url.getAuthority() + "/register?token=" + invite.token();
-            new InviteDialog(user.username(), link, invite.expiry(), appName).open();
+            String link = url.getProtocol() + "://" + url.getAuthority() + "/register#token=" + invite.token();
+            new InviteDialog(invite.username(), link, invite.expiry(), appName).open();
         });
     }
 
     /** The link, a share button (armed for the user gesture) and a copy fallback. */
     private static class InviteDialog extends Dialog {
         InviteDialog(String username, String link, Instant expiry, String appName) {
-            setHeaderTitle(text("invite.title", username));
+            boolean own = appName == null;
+            setHeaderTitle(own ? text("account.add") : text("invite.title", username));
             var field = new LinkField(link);
-            add(new ContentColumn(
-                    new Paragraph(text("invite.text", username, Texts.date(expiry))),
-                    field));
+            String until = Texts.dateAndTime(expiry);
+            add(new ContentColumn(new Paragraph(own ? text("account.link", until)
+                    : text("invite.text", username, until)), field));
             getFooter().add(new CopyButton(link, field),
                     new ShareButton(link, appName),
                     new Button(text("close"), e -> close()));
@@ -94,8 +106,8 @@ public class InviteButton extends Button {
                 super(text("invite.share"), VaadinIcon.SHARE.create());
                 addThemeVariants(ButtonVariant.LUMO_PRIMARY);
                 WebShare.onClick(this).share(ShareContent.create()
-                        .title(Texts.text("invite.share.title", appName))
-                        .text(Texts.text("invite.share.text", appName))
+                        .title(appName == null ? text("account.add") : text("invite.share.title", appName))
+                        .text(appName == null ? text("account.add") : text("invite.share.text", appName))
                         .url(link));
                 bindVisible(WebShare.supportSignal().map(support -> support != WebShareSupport.UNSUPPORTED));
             }

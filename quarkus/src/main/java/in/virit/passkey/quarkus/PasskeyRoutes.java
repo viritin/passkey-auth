@@ -49,9 +49,7 @@ public class PasskeyRoutes {
     void routes(@Observes Router router) {
         router.post(SIGN_IN_PATH).handler(BodyHandler.create()).handler(this::signIn);
         router.get(Registration.OPTIONS_PATH).handler(this::options);
-        router.get(Registration.OPTIONS_PATH + "/:token").handler(this::options);
         router.post(Registration.REGISTER_PATH).handler(BodyHandler.create()).handler(this::register);
-        router.post(Registration.REGISTER_PATH + "/:token").handler(BodyHandler.create()).handler(this::register);
     }
 
     private void options(RoutingContext ctx) {
@@ -70,7 +68,7 @@ public class PasskeyRoutes {
                         credential(verified, ctx.body().asJsonObject())))))
                 .subscribe().with(
                         user -> {
-                            security.rememberUser(user.username(), ctx);
+                            security.rememberUser(user.credentials().getLast().registrationId(), ctx);
                             ctx.response().setStatusCode(204).end();
                         },
                         error -> refuse(ctx, error));
@@ -91,7 +89,7 @@ public class PasskeyRoutes {
     }
 
     private static Registration.Request request(RoutingContext ctx) {
-        return new Registration.Request(ctx.pathParam("token"),
+        return new Registration.Request(ctx.request().getHeader(Registration.INVITE_HEADER),
                 ctx.queryParams().get("username"), ctx.queryParams().get("displayName"),
                 ctx.request().getHeader(Registration.SETUP_CODE_HEADER));
     }

@@ -4,9 +4,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -51,6 +53,17 @@ class UserStoreTest {
     }
 
     @Test
+    void removingAPasskeyCannotRemoveTheLastOrExtendTheAccountLifetime() {
+        var first = credential("old");
+        var second = credential("new");
+        User user = User.of("bob", "Bob", Set.of("user")).withAdded(first).withAdded(second);
+        User remaining = user.withoutPasskey(first.registrationId());
+        assertEquals(first.createdAt(), remaining.firstRegisteredAt());
+        assertEquals(List.of(second), remaining.credentials());
+        assertThrows(RefusedException.class, () -> remaining.withoutPasskey(second.registrationId()));
+    }
+
+    @Test
     void counterUpdatePersists() {
         store.ensureUser("ada", "Ada", Set.of("user"));
         store.addCredential("ada", credential("cred-1"));
@@ -69,6 +82,8 @@ class UserStoreTest {
 
     @Test
     void inviteIsSingleUseAndExpires() {
+        store.ensureUser("bob", "Bob", Set.of("user"));
+        store.ensureUser("eve", "Eve", Set.of("user"));
         var invite = store.createInvite("bob", "Bob", Set.of("user"), Duration.ofDays(1));
         assertTrue(store.findInvite(invite.token()).orElseThrow().valid());
 
@@ -117,6 +132,59 @@ class UserStoreTest {
         store.addCredential("eve", credential("cred-e"));
         store.updateProfile("ada", "Ada", Set.of("user"));
         assertFalse(store.find("ada").orElseThrow().isAdmin());
+    }
+
+    @Test
+    void oldFilesGainAPermanentIdAndKeepTheirPasskeys() throws Exception {
+        Path file = Files.createDirectories(store.root().resolve("users")).resolve("ada.json");
+        Files.writeString(file, """
+                {"username":"ada","roles":["admin","user"],"displayName":"Ada",
+                 "credentials":[{"credentialId":"old","publicKey":"AQID","publicKeyAlgorithm":-7,
+                                 "counter":0,"createdAt":"2026-01-01T00:00:00Z"}]}
+                """);
+        UserStore migrated = new UserStore(store.root(), ignored -> {});
+        String id = migrated.findByCredentialId("old").orElseThrow().credential().registrationId();
+        migrated.updateCounter("old", 1);
+        migrated.updateProfile("ada", "Ada", Set.of("admin", "user", "moderator"));
+        UserStore reloaded = new UserStore(store.root(), ignored -> {});
+        User user = reloaded.findByRegistrationId(id).orElseThrow();
+        assertEquals(1, user.credentials().getFirst().counter());
+        assertTrue(user.roles().contains("moderator"));
+    }
+
+    @Test
+    void unreadableAccountFailsStartupInsteadOfOpeningSetup() throws Exception {
+        Path file = Files.createDirectories(store.root().resolve("users")).resolve("ada.json");
+        Files.writeString(file, "{");
+        assertThrows(RuntimeException.class, () -> new UserStore(store.root(), ignored -> {}));
+    }
+
+    @Test
+    void onlyLatestInvitationSurvivesReload() throws Exception {
+        store.ensureUser("bob", "Bob", Set.of("user"));
+        String first = store.createInvite("bob", "Bob", Set.of("user"), Duration.ofDays(1)).token();
+        String second = store.createInvite("bob", "Bob", Set.of("user"), Duration.ofDays(1)).token();
+        assertFalse(Files.readString(store.root().resolve("users/bob.json")).contains(second));
+        UserStore reloaded = new UserStore(store.root(), ignored -> {});
+        assertTrue(reloaded.findInvite(first).isEmpty());
+        assertTrue(reloaded.findInvite(second).orElseThrow().valid());
+    }
+
+    @Test
+    void failedDeletionKeepsTheAccountAndDoesNotPublishAnEvent() throws Exception {
+        var deleted = new java.util.ArrayList<UserStore.UserDeleted>();
+        store = new UserStore(store.root(), deleted::add);
+        store.ensureUser("bob", "Bob", Set.of("user"));
+        store.addCredential("bob", credential("old"));
+        String token = store.createInvite("bob", "Bob", Set.of("user"), Duration.ofDays(1)).token();
+        Path file = store.root().resolve("users/bob.json");
+        Files.move(file, file.resolveSibling("original"));
+        Files.createDirectory(file);
+        Files.createFile(file.resolve("block-delete"));
+        assertThrows(IllegalStateException.class, () -> store.delete("bob"));
+        assertTrue(store.findByCredentialId("old").isPresent());
+        assertTrue(store.findInvite(token).orElseThrow().valid());
+        assertTrue(deleted.isEmpty());
     }
 
     @Test

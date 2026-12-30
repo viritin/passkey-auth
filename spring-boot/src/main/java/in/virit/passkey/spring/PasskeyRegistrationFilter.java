@@ -62,8 +62,7 @@ class PasskeyRegistrationFilter extends OncePerRequestFilter {
     }
 
     private static RequestMatcher matcher(HttpMethod method, String path) {
-        var paths = PathPatternRequestMatcher.withDefaults();
-        return new OrRequestMatcher(paths.matcher(method, path), paths.matcher(method, path + "/{token}"));
+        return PathPatternRequestMatcher.withDefaults().matcher(method, path);
     }
 
     @Override
@@ -117,15 +116,13 @@ class PasskeyRegistrationFilter extends OncePerRequestFilter {
     private void signIn(User user, HttpServletRequest request, HttpServletResponse response) {
         request.changeSessionId();
         SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(signIns.authentication(user));
+        context.setAuthentication(signIns.authentication(user, user.credentials().getLast().registrationId()));
         SecurityContextHolder.setContext(context);
         contexts.saveContext(context, request, response);
     }
 
     private static Registration.Request request(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        String base = path.startsWith(Registration.OPTIONS_PATH) ? Registration.OPTIONS_PATH : Registration.REGISTER_PATH;
-        String token = path.length() > base.length() + 1 ? path.substring(base.length() + 1) : null;
+        String token = request.getHeader(Registration.INVITE_HEADER);
         return new Registration.Request(token, request.getParameter("username"), request.getParameter("displayName"),
                 request.getHeader(Registration.SETUP_CODE_HEADER));
     }

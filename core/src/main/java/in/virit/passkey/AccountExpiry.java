@@ -51,9 +51,7 @@ public class AccountExpiry implements AutoCloseable {
 
     /** When this user's account is removed, if accounts expire at all. */
     public Optional<Instant> expiresAt(User user) {
-        return auth.accountRetention().flatMap(retention -> user.credentials().stream()
-                .map(Credential::createdAt)
-                .min(Instant::compareTo)
+        return auth.accountRetention().flatMap(retention -> Optional.ofNullable(user.firstRegisteredAt())
                 .map(first -> first.plus(retention)));
     }
 
@@ -65,7 +63,7 @@ public class AccountExpiry implements AutoCloseable {
                     .filter(user -> !users.isOnlyAdmin(user))
                     .forEach(user -> {
                         LOG.info("Removing expired account {}", user.username());
-                        users.delete(user.username());
+                        users.delete(user);
                     });
         } catch (RuntimeException e) {
             // Never let the scheduled task die; the next round retries

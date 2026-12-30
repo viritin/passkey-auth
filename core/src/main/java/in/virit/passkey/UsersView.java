@@ -3,6 +3,7 @@ package in.virit.passkey;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.card.Card;
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.Div;
@@ -63,20 +64,13 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
      * store says if it refuses.
      */
     private boolean change(Runnable change) {
-        boolean stillAdmin = CurrentUser.get().flatMap(me -> users.find(me.username()))
-                .map(User::isAdmin).orElse(false);
-        if (!stillAdmin) {
-            Notification.show(text("users.not-admin"));
-            return false;
-        }
         try {
             change.run();
+            grid.refresh();
             return true;
         } catch (IllegalStateException refused) {
             Notification.show(refused.getLocalizedMessage());
             return false;
-        } finally {
-            grid.refresh();
         }
     }
 
@@ -145,7 +139,7 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
         /** Editing the user, sending their registration link, and removing them. */
         class RowActions extends HorizontalLayout {
             RowActions(User user) {
-                add(new EditButton(user), new InviteButton(user, users, appName), new DeleteButton(user));
+                add(new EditButton(user), new InviteButton(user, users, appName), new ResetButton(user), new DeleteButton(user));
             }
         }
 
@@ -157,9 +151,29 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
             }
         }
 
+        class ResetButton extends Button {
+            ResetButton(User user) {
+                super(VaadinIcon.REFRESH.create());
+                setAriaLabel(text("users.reset", user.username()));
+                setTooltipText(text("users.reset", user.username()));
+                setEnabled(!user.credentials().isEmpty() && !users.isOnlyAdmin(user));
+                addThemeVariants(ButtonVariant.LUMO_TERTIARY);
+                addClickListener(e -> {
+                    var dialog = new ConfirmDialog(text("users.reset", user.username()),
+                            text("users.reset.text"), text("users.reset.confirm"),
+                            confirmed -> change(() -> InviteButton.showInvite(
+                                    users.resetAsAdmin(user, InviteButton.DEFAULT_VALIDITY), appName)));
+                    dialog.setCancelable(true);
+                    dialog.setCancelText(text("cancel"));
+                    dialog.setConfirmButtonTheme("error primary");
+                    dialog.open();
+                });
+            }
+        }
+
         class DeleteButton extends Button {
             DeleteButton(User user) {
-                super(VaadinIcon.TRASH.create(), e -> change(() -> users.delete(user.username())));
+                super(VaadinIcon.TRASH.create(), e -> change(() -> users.deleteAsAdmin(user)));
                 addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
                 setAriaLabel(text("users.delete", user.username()));
             }
@@ -185,7 +199,7 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
         class SaveButton extends DefaultButton {
             SaveButton(User user) {
                 super(text("save"), () -> {
-                    if (change(() -> users.updateProfile(user.username(), displayName.getValue(), roles.getRoles()))) {
+                    if (change(() -> users.editAsAdmin(user, displayName.getValue(), roles.getRoles()))) {
                         close();
                     }
                 });
@@ -207,11 +221,8 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
 
         private void create() {
             String name = username.getName();
-            if (users.taken(name)) {
-                Notification.show(text("users.exists", name));
-                return;
-            }
-            if (!change(() -> users.ensureUser(name, displayName.getValue(), roles.getRoles()))) {
+            if (!change(() -> InviteButton.showInvite(users.createAsAdmin(name, displayName.getValue(),
+                    roles.getRoles(), InviteButton.DEFAULT_VALIDITY), appName))) {
                 return;
             }
             username.clear();
@@ -219,7 +230,6 @@ public class UsersView extends VerticalLayout implements HasDynamicTitle {
             username.setInvalid(false);
             displayName.clear();
             roles.clear();
-            InviteButton.offer(users.find(name).orElseThrow(), users, InviteButton.DEFAULT_VALIDITY, appName);
         }
 
         /** Tells on each key press whether there is a name to create a user with. */

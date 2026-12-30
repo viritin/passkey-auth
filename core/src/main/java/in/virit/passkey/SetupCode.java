@@ -3,10 +3,14 @@ package in.virit.passkey;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 /**
  * Proves that the first administrator has access to the server: the code is only in
@@ -17,37 +21,50 @@ class SetupCode {
 
     private static final Logger LOG = LoggerFactory.getLogger(SetupCode.class);
 
-    /** The query parameter of the sign-in page that fills the code in. */
+    /** The fragment parameter of the sign-in page that fills the code in. */
     static final String PARAMETER = "setup";
 
     /** Without the letters and digits that are easily mistaken for each other. */
     private static final String ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
-    private final String code;
+    private final Supplier<Instant> clock;
+    private Instant expires;
+    private String code;
     private final String origin;
     private boolean announced;
 
     SetupCode(PasskeySettings settings) {
+        this(settings, Instant::now);
+    }
+
+    SetupCode(PasskeySettings settings, Supplier<Instant> clock) {
+        this.clock = clock;
+        this.expires = clock.get().plus(Duration.ofDays(1));
         this.code = settings.setupCode().filter(fixed -> !normalized(fixed).isEmpty()).orElseGet(SetupCode::random);
         this.origin = settings.origin().replaceFirst("/+$", "");
     }
 
-    /** Writes the code to the log, once. */
+    /** A visit to the setup page after expiry issues a fresh random code. */
     synchronized void announce() {
+        if (!clock.get().isBefore(expires)) {
+            code = random();
+            expires = clock.get().plus(Duration.ofDays(1));
+            announced = false;
+        }
         if (!announced) {
             announced = true;
             LOG.warn("""
                     
 
                     There is no administrator yet. To register the first one, open
-                        {}/login?{}={}
+                        {}/login#{}={}
                     or enter the setup code {} on the sign-in page.
-                    """, origin, PARAMETER, code, code);
+                    """, origin, PARAMETER, URLEncoder.encode(code, StandardCharsets.UTF_8), code);
         }
     }
 
-    boolean matches(String given) {
-        return given != null && MessageDigest.isEqual(bytes(code), bytes(given));
+    synchronized boolean matches(String given) {
+        return given != null && clock.get().isBefore(expires) && MessageDigest.isEqual(bytes(code), bytes(given));
     }
 
     private static byte[] bytes(String code) {

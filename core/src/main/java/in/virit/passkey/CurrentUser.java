@@ -18,7 +18,7 @@ public final class CurrentUser {
     private CurrentUser() {
     }
 
-    public record AuthUser(String username, Set<String> roles) implements Serializable {
+    public record AuthUser(String username, Set<String> roles, String registrationId) implements Serializable {
         public boolean isAdmin() {
             return hasRole(User.ADMIN);
         }

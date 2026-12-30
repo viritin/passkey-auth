@@ -3,6 +3,7 @@ package in.virit.passkey;
 import com.vaadin.flow.component.UI;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Runs the browser half of the WebAuthn ceremony from a Vaadin view: fetches the
@@ -47,6 +48,13 @@ final class PasskeyClient {
             });
             """;
 
+    /** Fragments stay in the browser on the initial page request. */
+    static void linkParameter(String name, Consumer<String> received) {
+        UI.getCurrent().getPage().executeJs(
+                "return new URLSearchParams(location.hash.slice(1)).get($0) || ''", name)
+                .then(String.class, received::accept);
+    }
+
     /** How signing in went; the names are what the script below returns. */
     enum SignIn {
         OK, FAILED, UNKNOWN_PASSKEY
@@ -77,11 +85,12 @@ final class PasskeyClient {
     }
 
     /** Creates a passkey and registers it through the endpoints guarded by {@link Registration}. */
-    static CompletableFuture<Boolean> register(String optionsPath, String registerPath,
-                                               String username, String displayName, String setupCode) {
+    static CompletableFuture<Boolean> register(String username, String displayName,
+                                               String setupCode, String token) {
         return compute(Boolean.class, HELPERS + """
                 try {
                     const headers = $4 ? {[$5]: $4} : {};
+                    if ($6) headers[$7] = $6;
                     const who = new URLSearchParams({username: $2, displayName: $3 || ''});
                     const options = await (await send($0 + '?' + who, {method: 'GET', headers})).json();
                     options.challenge = bytes(options.challenge);
@@ -94,8 +103,8 @@ final class PasskeyClient {
                     }, headers);
                     return true;
                 } catch (e) { console.warn('passkey registration failed', e); return false; }
-                """, optionsPath, registerPath, username, displayName,
-                setupCode, Registration.SETUP_CODE_HEADER);
+                """, Registration.OPTIONS_PATH, Registration.REGISTER_PATH, username, displayName,
+                setupCode, Registration.SETUP_CODE_HEADER, token, Registration.INVITE_HEADER);
     }
 
     /**

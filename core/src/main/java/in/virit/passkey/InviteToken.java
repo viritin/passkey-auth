@@ -5,7 +5,7 @@ import java.util.Set;
 
 /**
  * A single-use, expiring registration link. The admin creates one per new user;
- * the invitee opens {@code /register?token=...} and enrolls their own passkey.
+ * the invitee opens {@code /register#token=...} and enrolls their own passkey.
  * The username is fixed here, server-side, so the browser can never register a
  * credential for someone else.
  */

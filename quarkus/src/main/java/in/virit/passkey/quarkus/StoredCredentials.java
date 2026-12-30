@@ -2,6 +2,7 @@ package in.virit.passkey.quarkus;
 
 import in.virit.passkey.Credential;
 import in.virit.passkey.UnknownPasskeyException;
+import in.virit.passkey.User;
 import in.virit.passkey.UserStore;
 import io.quarkus.security.webauthn.WebAuthnCredentialRecord;
 import io.quarkus.security.webauthn.WebAuthnCredentialRecord.RequiredPersistedData;
@@ -32,14 +33,14 @@ public class StoredCredentials implements WebAuthnUserProvider {
     @Override
     public Uni<List<WebAuthnCredentialRecord>> findByUsername(String username) {
         return Uni.createFrom().item(() -> users.find(username)
-                .map(user -> user.credentials().stream().map(c -> record(username, c)).toList())
+                .map(user -> user.credentials().stream().map(c -> record(c)).toList())
                 .orElseGet(List::of));
     }
 
     @Override
     public Uni<WebAuthnCredentialRecord> findByCredentialId(String credentialId) {
         return Uni.createFrom().item(() -> users.findByCredentialId(credentialId)
-                .map(located -> record(located.username(), located.credential()))
+                .map(located -> record(located.credential()))
                 .orElseThrow(UnknownPasskeyException::new));
     }
 
@@ -58,12 +59,12 @@ public class StoredCredentials implements WebAuthnUserProvider {
     }
 
     @Override
-    public Set<String> getRoles(String username) {
-        return users.rolesFor(username);
+    public Set<String> getRoles(String registrationId) {
+        return users.findByRegistrationId(registrationId).map(User::roles).orElseGet(Set::of);
     }
 
-    private static WebAuthnCredentialRecord record(String username, Credential c) {
+    private static WebAuthnCredentialRecord record(Credential c) {
         return WebAuthnCredentialRecord.fromRequiredPersistedData(new RequiredPersistedData(
-                username, c.credentialId(), c.aaguid(), c.publicKey(), c.publicKeyAlgorithm(), c.counter()));
+                c.registrationId(), c.credentialId(), c.aaguid(), c.publicKey(), c.publicKeyAlgorithm(), c.counter()));
     }
 }

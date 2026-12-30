@@ -74,8 +74,11 @@ public class LoginView extends StandalonePage implements BeforeEnterObserver, Ha
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
         if (firstAdmin != null) {
-            event.getLocation().getQueryParameters().getSingleParameter(SetupCode.PARAMETER)
-                    .ifPresent(firstAdmin.setupCode::setValue);
+            PasskeyClient.linkParameter(SetupCode.PARAMETER, code -> {
+                if (!code.isEmpty() && firstAdmin.setupCode.isEmpty()) {
+                    firstAdmin.setupCode.setValue(code);
+                }
+            });
         }
         String target = event.getLocation().getQueryParameters().getSingleParameter(CONTINUE)
                 .orElseGet(() -> event.getUI().getInternals().getActiveViewLocation().getPath());
@@ -193,8 +196,7 @@ public class LoginView extends StandalonePage implements BeforeEnterObserver, Ha
                 return;
             }
             setupCode.setInvalid(false);
-            PasskeyClient.register(Registration.OPTIONS_PATH, Registration.REGISTER_PATH, user, displayName.getValue(),
-                            setupCode.getValue())
+            PasskeyClient.register(user, displayName.getValue(), setupCode.getValue(), null)
                     .whenComplete((ok, err) -> afterCeremony(Boolean.TRUE.equals(ok), failureMessage));
         }
 

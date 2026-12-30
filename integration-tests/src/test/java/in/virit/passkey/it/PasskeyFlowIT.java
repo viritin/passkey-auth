@@ -90,6 +90,7 @@ class PasskeyFlowIT {
             assertThat(ada.getByRole(AriaRole.BUTTON, named("Create user & invite link"))).isDisabled();
             assertPasskeyCounts(ada, 1, 1);
 
+            assertTrue(invitation.contains("/register#token="));
             bob.navigate(invitation);
             assertThat(bob.getByRole(AriaRole.BUTTON, named("Create my passkey"))).isVisible();
             bob.keyboard().press("Enter");
@@ -134,12 +135,123 @@ class PasskeyFlowIT {
             // A removed account is out at once
             ada.getByRole(AriaRole.BUTTON, named("Delete bob")).click();
             assertThat(ada.getByRole(AriaRole.BUTTON, named("Delete bob"))).hasCount(0);
+            assertNeedsSignIn(bob, "/api/messages/count");
             bob.navigate(app.address.toString());
             assertMenu(bob, "Guestbook", "Sign in");
             menuItem(bob, "Sign in").click();
             bob.locator("#sign-in-passkey").click();
             assertThat(bob.getByText("There is no account here for that passkey.")).isVisible();
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void memberManagesPasskeysOnTwoDevices(Platform platform, @TempDir Path users) throws Exception {
+        try (var app = new DemoApp(platform, users, "passkey.open-registration=true")) {
+            Page work = newDevice();
+            work.navigate(app.at("login").toString());
+            work.locator("#sign-up-username input").fill("bob");
+            work.locator("#sign-up-username input").press("Enter");
+            assertMenu(work, "Guestbook", "Members", "My account", "Sign out");
+            menuItem(work, "My account").click();
+            assertThat(work.getByRole(AriaRole.BUTTON, named("Remove passkey"))).isDisabled();
+            work.getByLabel("Passkey name").fill("Work");
+            work.getByRole(AriaRole.BUTTON, named("Save")).click();
+            assertThat(work.getByText("Saved", new Page.GetByTextOptions().setExact(true))).isVisible();
+            work.getByRole(AriaRole.BUTTON, named("Add a passkey")).click();
+            String link = takeLink(work);
+            Page phone = acceptInvitation(link);
+            assertMenu(phone, "Guestbook", "Members", "My account", "Sign out");
+            Page other = newDevice();
+            other.navigate(link);
+            assertHeading(other, "Link not valid");
+
+            // Sign in again with the second key. Its session must not be tied to the first.
+            menuItem(phone, "Sign out").click();
+            assertMenu(phone, "Guestbook", "Sign in");
+            phone.navigate(app.at("login").toString());
+            phone.locator("#sign-in-passkey").click();
+            menuItem(phone, "My account").click();
+            assertThat(phone.getByLabel("Passkey name")).hasCount(2);
+            assertThat(phone.getByLabel("Passkey name").first()).hasValue("Work");
+            assertThat(phone.getByText("Used for this session")).hasCount(1);
+            phone.getByRole(AriaRole.BUTTON, named("Remove passkey")).first().click();
+            assertThat(phone.getByText("Remove “Work”?")).isVisible();
+            phone.getByRole(AriaRole.BUTTON, named("Remove passkey")).last().click();
+            assertThat(phone.getByLabel("Passkey name")).hasCount(1);
+            assertThat(phone.getByRole(AriaRole.BUTTON, named("Remove passkey"))).isDisabled();
+            assertEquals(200, status(phone, "/api/messages/count"));
+            assertNeedsSignIn(work, "/api/messages/count");
+            work.navigate(app.at("login").toString());
+            work.locator("#sign-in-passkey").click();
+            assertThat(work.getByText("There is no account here for that passkey.")).isVisible();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void sessionsAndInvitationsBelongToOneAccount(Platform platform, @TempDir Path users) throws Exception {
+        try (var app = new DemoApp(platform, users, "quarkus.webauthn.new-cookie-interval=1s")) {
+            Page ada = newDevice();
+            registerFirstAdministrator(ada, app);
+            ada.navigate(app.at("users").toString());
+            assertThat(ada.getByRole(AriaRole.BUTTON, named("Reset passkeys for ada"))).isDisabled();
+            ada.getByLabel("Administrator").check();
+            Page bob = acceptInvitation(inviteBob(ada));
+            bob.navigate(app.at("users").toString());
+            assertHeading(bob, "Users");
+
+            // Leave the old page open while another administrator revokes the role.
+            menuItem(ada, "Users").click();
+            assertPasskeyCounts(ada, 2, 0);
+            ada.getByRole(AriaRole.BUTTON, named("Edit bob")).click();
+            ada.locator("vaadin-dialog").getByLabel("Administrator").uncheck();
+            ada.getByRole(AriaRole.BUTTON, named("Save")).click();
+            assertThat(ada.getByRole(AriaRole.BUTTON, named("Reset passkeys for ada"))).isDisabled();
+            bob.getByRole(AriaRole.BUTTON, named("Invite link")).first().click();
+            assertThat(bob.getByText("You are no longer an administrator.")).isVisible();
+            assertThat(bob.locator("vaadin-dialog input[readonly]")).hasCount(0);
+
+            // Reset the lost device and enroll a replacement.
+            ada.getByRole(AriaRole.BUTTON, named("Reset passkeys for bob")).click();
+            ada.getByRole(AriaRole.BUTTON, named("Reset passkeys")).click();
+            String recovery = takeLink(ada);
+            assertNeedsSignIn(bob, "/api/messages/count");
+            Page replacement = acceptInvitation(recovery);
+            assertEquals(200, status(replacement, "/api/messages/count"));
+            bob.navigate(app.at("login").toString());
+            bob.locator("#sign-in-passkey").click();
+            assertThat(bob.getByText("There is no account here for that passkey.")).isVisible();
+
+            // No intervening request from the old session before the name is reused.
+            ada.getByRole(AriaRole.BUTTON, named("Delete bob")).click();
+            assertThat(ada.getByRole(AriaRole.BUTTON, named("Delete bob"))).hasCount(0);
+            Page another = acceptInvitation(inviteBob(ada));
+            assertEquals(200, status(another, "/api/messages/count"));
+            assertNeedsSignIn(replacement, "/api/messages/count");
+            replacement.navigate(app.address.toString());
+            assertMenu(replacement, "Guestbook", "Sign in");
+        }
+    }
+
+    private static String inviteBob(Page admin) {
+        admin.getByLabel("Username").fill("bob");
+        admin.getByLabel("Username").press("Enter");
+        return takeLink(admin);
+    }
+
+    private static String takeLink(Page admin) {
+        String invitation = admin.locator("vaadin-dialog input[readonly]").inputValue();
+        admin.getByRole(AriaRole.BUTTON, named("Close")).click();
+        return invitation;
+    }
+
+    private static Page acceptInvitation(String link) {
+        Page page = newDevice();
+        page.navigate(link);
+        page.getByRole(AriaRole.BUTTON, named("Create my passkey")).click();
+        assertThat(menuItem(page, "Members")).isVisible();
+        return page;
     }
 
     @ParameterizedTest

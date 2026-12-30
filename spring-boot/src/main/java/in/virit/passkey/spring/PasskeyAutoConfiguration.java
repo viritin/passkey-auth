@@ -27,12 +27,12 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
-import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.webauthn.authentication.WebAuthnAuthentication;
 
 import java.util.List;
 
@@ -151,14 +151,13 @@ public class PasskeyAutoConfiguration {
         private static final Endpoints ENDPOINTS = new Endpoints(PasskeySecurity.SIGN_IN_OPTIONS, "POST",
                 PasskeySecurity.SIGN_IN, PasskeySecurity.SIGN_OUT);
 
-        private final AuthenticationTrustResolverImpl trust = new AuthenticationTrustResolverImpl();
-
         /** Vaadin keeps the security context at hand over a websocket too. */
         @Override
         public Visitor visitor() {
             var authentication = SecurityContextHolder.getContext().getAuthentication();
-            return trust.isAuthenticated(authentication)
-                    ? new Visitor.SignedIn(authentication.getName()) : new Visitor.Anonymous();
+            return authentication instanceof WebAuthnAuthentication signedIn && signedIn.isAuthenticated()
+                    ? new Visitor.SignedIn(StoredCredentials.registrationId(signedIn.getPrincipal().getId()))
+                    : new Visitor.Anonymous();
         }
 
         @Override

@@ -6,16 +6,17 @@ import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.card.Card;
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog;
 import com.vaadin.flow.component.html.H1;
-import com.vaadin.flow.component.html.ListItem;
 import com.vaadin.flow.component.html.Paragraph;
-import com.vaadin.flow.component.html.UnorderedList;
+import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.notification.Notification;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.Route;
 import jakarta.annotation.security.PermitAll;
-
 
 import static in.virit.passkey.Texts.text;
 
@@ -35,7 +36,7 @@ public class AccountView extends VerticalLayout implements HasDynamicTitle {
         this.users = users;
         this.platform = platform;
         add(new H1(text("menu.account")));
-        CurrentUser.get().flatMap(signedIn -> users.find(signedIn.username())).ifPresentOrElse(user -> add(
+        CurrentUser.get().flatMap(users::findCurrent).ifPresentOrElse(user -> add(
                 new ProfileCard(user),
                 new PasskeysCard(user),
                 new DeleteCard(user, expiry)),
@@ -54,20 +55,79 @@ public class AccountView extends VerticalLayout implements HasDynamicTitle {
         }
     }
 
-    /** The passkeys that can sign in to this account, with when each was created. */
-    static class PasskeysCard extends Card {
+    /** Actions are always checked against the session and the current account on the server. */
+    class PasskeysCard extends Card {
         PasskeysCard(User user) {
             setTitle(text("users.passkeys"));
             setWidthFull();
-            add(new Paragraph(text("account.passkeys.text")), new PasskeyList(user));
+            add(new Paragraph(text("account.passkeys.text")));
+            for (Credential credential : user.credentials()) {
+                add(new PasskeyRow(user, credential));
+            }
+            add(new Button(text("account.add"), VaadinIcon.PLUS.create(), e -> change(() ->
+                    InviteButton.showOwnLink(users.inviteOwnDevice(user, InviteButton.DEFAULT_VALIDITY)))));
         }
 
-        static class PasskeyList extends UnorderedList {
-            PasskeyList(User user) {
-                user.credentials().forEach(c -> add(new ListItem(
-                        text("account.passkey", Texts.dateAndTime(c.createdAt())))));
+        class PasskeyRow extends HorizontalLayout {
+            PasskeyRow(User user, Credential credential) {
+                String id = credential.registrationId();
+                boolean current = CurrentUser.get().map(me -> id.equals(me.registrationId())).orElse(false);
+                var name = new TextField(text("account.name"));
+                name.setValue(credential.label() == null ? "" : credential.label());
+                name.setMaxLength(64);
+                name.setRequired(true);
+                var save = new Button(text("save"), e -> change(() -> {
+                    if (name.getValue().isBlank()) {
+                        name.setInvalid(true);
+                        return;
+                    }
+                    users.renameOwnPasskey(user, id, name.getValue());
+                    name.setValue(name.getValue().strip());
+                    name.setHelperText(text("account.saved"));
+                }));
+                name.addValueChangeListener(e -> name.setHelperText(""));
+                var remove = new Button(text("account.remove"), VaadinIcon.TRASH.create(), e -> {
+                    String label = name.getValue().isBlank() ? Texts.dateAndTime(credential.createdAt()) : name.getValue();
+                    var dialog = new ConfirmDialog(text("account.remove.title", label),
+                            text("account.remove.text"), text("account.remove"), confirmed -> change(() -> {
+                        users.removeOwnPasskey(user, id);
+                        if (current) {
+                            signOut();
+                        } else {
+                            UI.getCurrent().getPage().reload();
+                        }
+                    }));
+                    dialog.setCancelable(true);
+                    dialog.setCancelText(text("cancel"));
+                    dialog.setConfirmButtonTheme("error primary");
+                    dialog.open();
+                });
+                remove.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
+                if (user.credentials().size() == 1) {
+                    remove.setEnabled(false);
+                    remove.setTooltipText(text("account.last"));
+                }
+                setWrap(true);
+                setDefaultVerticalComponentAlignment(Alignment.BASELINE);
+                add(name, save, remove, new Span(text("account.passkey", Texts.dateAndTime(credential.createdAt()))));
+                if (current) {
+                    add(new Span(text("account.current")));
+                }
             }
         }
+    }
+
+    private void change(Runnable action) {
+        try {
+            action.run();
+        } catch (IllegalStateException refused) {
+            Notification.show(refused.getLocalizedMessage());
+        }
+    }
+
+    private void signOut() {
+        CurrentUser.clear();
+        UI.getCurrent().getPage().setLocation(platform.endpoints().signOut());
     }
 
     /** When the account goes on its own, and deleting it now. */
@@ -90,12 +150,10 @@ public class AccountView extends VerticalLayout implements HasDynamicTitle {
             DeleteConfirmation(User user) {
                 super(text("account.delete.confirm.title"),
                         text("account.delete.confirm.text", user.username()),
-                        text("account.delete.confirm.button"), confirmed -> {
-                    users.delete(user.username());
-                    // Out through the platform's sign-out, which ends the sign-in too
-                    CurrentUser.clear();
-                    UI.getCurrent().getPage().setLocation(platform.endpoints().signOut());
-                });
+                        text("account.delete.confirm.button"), confirmed -> change(() -> {
+                    users.deleteOwnAccount(user);
+                    signOut();
+                }));
                 setCancelable(true);
                 setCancelText(text("cancel"));
                 setConfirmButtonTheme("error primary");

@@ -62,7 +62,7 @@ class DemoApp implements AutoCloseable {
     String setupLink() throws Exception {
         Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
         while (Instant.now().isBefore(deadline)) {
-            var link = Pattern.compile("http\\S+/login\\?setup=\\S+").matcher(Files.readString(log));
+            var link = Pattern.compile("http\\S+/login#setup=\\S+").matcher(Files.readString(log));
             if (link.find()) {
                 return link.group();
             }

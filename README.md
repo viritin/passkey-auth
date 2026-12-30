@@ -6,7 +6,7 @@ or **Spring Boot**. Add one dependency to get:
 - sign-in with Face ID, a fingerprint, a PIN or a security key
 - a one-time screen where the first administrator registers, with a code from the server's log
 - a **Users** view: invite people with a single-use link, give them roles, remove them
-- a **My account** view
+- a **My account** view to add, name and remove your own passkeys
 - access rules for views with the standard annotations
 - all of it in 13 languages
 
@@ -42,13 +42,15 @@ Start the application and open the link in its log:
 
 ```
 There is no administrator yet. To register the first one, open
-    http://localhost:8080/login?setup=7KQM-XW3T-9HRB
+    http://localhost:8080/login#setup=7KQM-XW3T-9HRB
 or enter the setup code 7KQM-XW3T-9HRB on the sign-in page.
 ```
 
 You are now the administrator, and invite the others from **Users**. The code shows
 that you have access to the server, so nobody else can claim a new application first.
-It changes at each start and is not needed after this.
+The code expires after 24 hours or as soon as the first passkey is registered.
+If it expires before setup, open the sign-in page again to have the server log
+a fresh random code. Protect the server log as you would the setup link.
 
 Then say who may open each view:
 
@@ -62,6 +64,11 @@ Then say who may open each view:
 
 A visitor who needs to sign in is sent to the sign-in page and back to the view
 afterwards. Someone signed in without the role sees the ordinary "not found" page.
+
+**Put the access annotation on each view.** Passkey Auth checks the navigation
+target only. An annotation on a parent layout (`@Layout`, `@ParentLayout` or
+`@Route(layout = …)`) does not protect its child views. For example, put
+`@RolesAllowed("admin")` on every admin view even if the layout has it too.
 
 Two small complete applications to copy from:
 [demo-spring-boot](demo-spring-boot) and [demo-quarkus](demo-quarkus).
@@ -108,7 +115,7 @@ The same on both platforms:
 | `passkey.language` | – | Fixes the language of the library's texts, such as `fi`. See [Languages](#languages). |
 | `passkey.roles` | – | The application's own roles, comma separated, offered in **Users**. |
 | `passkey.default-access` | `signed-in` | Who may open a view without an access annotation: `signed-in` or `public`. |
-| `passkey.setup-code` | new at each start | A fixed setup code, for when the log is hard to read. Keep it secret, and make it long. |
+| `passkey.setup-code` | new at each start | Optional fixed code for the first 24 hours after each start. Use a long secret and remove the setting after setup. |
 | `passkey.enabled` | `true` | Off: nothing is guarded, and the application works in full for everyone. |
 | `passkey.open-registration` | `false` | On: anyone may create an account, always as an ordinary `user`. For public demos. |
 | `passkey.max-users` | `500` | Cap on accounts created through open registration. |
@@ -196,7 +203,11 @@ endpoint its images come from. Send them with `Cache-Control: private`, never `p
               .build();
   }
   ```
-  `@PreAuthorize("hasRole('moderator')")` and the like see the same roles.
+  To enforce `@PreAuthorize("hasRole('moderator')")` on controllers or services,
+  add `@EnableMethodSecurity` to your Spring application or configuration class,
+  as in the [Spring Boot demo](demo-spring-boot/src/main/java/demo/Application.java).
+  Spring Boot leaves method security off by default. Without it, that annotation
+  has no effect and the HTTP rules alone apply.
 - *Quarkus:* endpoints are open unless annotated, as always. `@Authenticated` and
   `@RolesAllowed` see the same roles. In code, use
   `access.hasRole(identity.getPrincipal(), "moderator")`.
@@ -220,12 +231,57 @@ administrator with a passkey can neither give up the role nor be removed.
 With open registration nobody becomes an administrator by signing up. To have one,
 register them with open registration off, then turn it on.
 
-## If something is lost
+## Invitations and lost devices
 
-- **A user lost their device:** make a new invitation link for them in **Users**.
-- **The only administrator did:** stop the application and delete the `users` folder in
-  `passkey.users-dir`. The next start asks for a first administrator again, with a new
-  setup code in the log.
+**Add another device.** While signed in, open **My account** and choose
+**Add a passkey**. Open the private link on your other device and create
+a passkey there. This signs you in on that device with the same account and
+roles. Creating the link uses your active session without asking for the
+passkey again. Anyone with the link can enroll a passkey, so keep it private.
+
+**Remove a passkey.** Give your passkeys names such as *Work* and *Phone*.
+The list marks the one used for the current session. Before leaving a job,
+sign in with *Phone* and remove *Work*. This signs out sessions using *Work*
+and cancels pending links. Other passkeys keep working. You must keep at
+least one passkey. A synced passkey may be available on several devices.
+Removing it here revokes all copies for this application.
+
+**Invite link** lets someone add a passkey. Existing passkeys keep working.
+Each new link, including one created in **My account**, replaces the previous
+one for that account. It works once and expires after 24 hours. Verify the
+recipient's identity before sharing a link.
+
+Copy the whole link, including the part after `#`. The browser omits that part
+from the initial HTTP request. The registration requests carry the secret in
+the `Passkey-Invite` or `Passkey-Setup-Code` header. Keep those headers out of
+request logs. The account file stores only a hash of the invitation token.
+
+**Lost device.** In **Users**, choose **Reset passkeys** on the user's row and
+confirm. This revokes all their passkeys, sessions and previous invitations,
+keeps their profile and roles, and gives you a new registration link. If you
+close the dialog too soon, use **Invite link** to issue another one.
+
+**Only administrator.** Keep a second administrator enrolled if possible.
+The last administrator with a passkey cannot be reset from the UI. To recover
+that account with server access, take the application offline, back up
+`passkey.users-dir` and restrict access to the recovery operator. Start with
+an empty temporary `passkey.users-dir`, the same public origin and open
+registration off. Register the administrator under the same username using the
+setup code, then stop the application. Replace only that administrator's
+`users/<username>.json` in the original directory with the newly created file.
+Restore the original configuration before restarting. Reapply any extra roles
+and display name. Other accounts keep their passkeys.
+
+## Account files and upgrades
+
+Each account and its latest invitation share one JSON file. The file system
+must support atomic replacement in the same directory. If an account file
+cannot be read, fix it or restore a backup before starting the application.
+
+Before upgrading an older installation, back up the directory. On first start,
+the library adds random IDs to existing accounts and passkey registrations.
+Users keep their passkeys and sign in again. Old links in the separate
+`invites` directory are ignored. Issue fresh links for outstanding invitations.
 
 ## How it is built
 
@@ -235,7 +291,7 @@ register them with open registration off, then turn it on.
 | `quarkus` | On top of the first-party `quarkus-security-webauthn` extension. |
 | `spring-boot` | On top of Spring Security's WebAuthn support, as an auto-configuration. |
 | `demo-quarkus`, `demo-spring-boot` | The same small guestbook on each. |
-| `integration-tests` | One story run in a real browser against both demos. |
+| `integration-tests` | Browser tests for both demos, including multi-device sign-in and recovery. |
 
 The frameworks do the cryptography, the challenges and the sessions; the library adds
 who may register, and everything people see. A port to another framework implements

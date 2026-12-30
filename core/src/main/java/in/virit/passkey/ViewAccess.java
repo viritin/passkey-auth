@@ -14,7 +14,6 @@ import jakarta.annotation.security.RolesAllowed;
 import java.lang.reflect.AnnotatedElement;
 import java.security.Principal;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -79,12 +78,12 @@ public class ViewAccess {
         if (!auth.authEnabled()) {
             return !needsAccounts(view);
         }
-        Optional<AuthUser> user = CurrentUser.get();
+        Optional<User> user = CurrentUser.get().flatMap(users::findCurrent);
         if (!isAnnotated(view)) {
             return auth.defaultAccess() == DefaultAccess.PUBLIC || user.isPresent();
         }
         Principal principal = user.map(u -> (Principal) u::username).orElse(null);
-        return annotations.hasAccess(view, principal, role -> user.map(u -> u.hasRole(role)).orElse(false));
+        return annotations.hasAccess(view, principal, role -> user.map(u -> u.roles().contains(role)).orElse(false));
     }
 
     /**
@@ -101,8 +100,8 @@ public class ViewAccess {
      * carrying out the action.
      */
     public boolean hasRole(String role) {
-        return !auth.authEnabled() || CurrentUser.get().map(AuthUser::username)
-                .filter(name -> users.rolesFor(name).contains(role)).isPresent();
+        return !auth.authEnabled() || CurrentUser.get().flatMap(users::findCurrent)
+                .filter(user -> user.roles().contains(role)).isPresent();
     }
 
     /**
@@ -159,14 +158,14 @@ public class ViewAccess {
      * effect on the next navigation.
      */
     private void refreshCurrentUser() {
-        Optional<String> username = switch (platform.visitor()) {
-            case Visitor.SignedIn(String name) -> Optional.of(name);
+        Optional<String> registrationId = switch (platform.visitor()) {
+            case Visitor.SignedIn(String id) -> Optional.ofNullable(id);
             case Visitor.Anonymous() -> Optional.empty();
-            case Visitor.Unknown() -> CurrentUser.get().map(AuthUser::username);
+            case Visitor.Unknown() -> CurrentUser.get().map(AuthUser::registrationId);
         };
         // A sign-in can outlive its account; without a user it counts as signed out
-        username.flatMap(users::find).ifPresentOrElse(
-                user -> CurrentUser.set(new AuthUser(user.username(), Set.copyOf(user.roles()))),
-                CurrentUser::clear);
+        registrationId.flatMap(id -> users.findByRegistrationId(id)
+                        .map(user -> new AuthUser(user.username(), user.roles(), id)))
+                .ifPresentOrElse(CurrentUser::set, CurrentUser::clear);
     }
 }

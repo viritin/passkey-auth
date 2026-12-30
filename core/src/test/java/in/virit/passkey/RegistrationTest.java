@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,8 +12,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,6 +50,19 @@ class RegistrationTest {
     }
 
     @Test
+    void setupAndInvitationLinksLastOneDay() {
+        assertEquals(Duration.ofHours(24), InviteButton.DEFAULT_VALIDITY);
+        var now = new AtomicReference<>(Instant.EPOCH);
+        var setup = new SetupCode(settings(true, false), now::get);
+        now.set(Instant.EPOCH.plus(Duration.ofHours(24)).minusMillis(1));
+        assertTrue(setup.matches("ABCD-1234"));
+        now.set(Instant.EPOCH.plus(Duration.ofHours(24)));
+        assertFalse(setup.matches("ABCD-1234"));
+        setup.announce();
+        assertFalse(setup.matches("ABCD-1234"));
+    }
+
+    @Test
     void theFirstAdministratorNeedsTheSetupCode() {
         var registration = registration(true, false);
         for (String wrong : new String[]{null, "", "ABCD-1235"}) {
@@ -64,6 +85,54 @@ class RegistrationTest {
         assertEquals("bob", registration.complete(asSomeoneElse, credential("b")).username());
         assertThrows(RefusedException.class,
                 () -> registration.complete(asSomeoneElse, credential("again")));
+    }
+
+    @Test
+    void failedRegistrationLeavesNoHalfWrittenAccountOrSpentLink() throws Exception {
+        var registration = registration(true, false);
+        users.ensureUser("bob", "Bob", Set.of("user"));
+        String token = users.createInvite("bob", "Bob", Set.of("user"), Duration.ofDays(1)).token();
+        var request = new Registration.Request(token, null, null, null);
+        registration.begin(request);
+        Path file = dir.resolve("users/bob.json");
+        Path backup = Files.move(file, dir.resolve("original"));
+        Files.createDirectory(file); // atomic replacement must fail, even as root
+        assertThrows(IllegalStateException.class, () -> registration.complete(request, credential("b")));
+        assertTrue(users.findByCredentialId("b").isEmpty());
+        assertTrue(users.findInvite(token).orElseThrow().valid());
+        Files.delete(file);
+        Files.move(backup, file);
+        try (var files = Files.list(file.getParent())) {
+            assertEquals(List.of(file), files.toList());
+        }
+        registration.complete(request, credential("b"));
+        var reloaded = new UserStore(dir, ignored -> {});
+        assertTrue(reloaded.findByCredentialId("b").isPresent());
+        assertTrue(reloaded.findInvite(token).orElseThrow().used());
+    }
+
+    @Test
+    void concurrentRegistrationsShareTheStoreLock() throws Exception {
+        users.ensureUser("bob", "Bob", Set.of("user"));
+        String token = users.createInvite("bob", "Bob", Set.of("user"), Duration.ofDays(1)).token();
+        var request = new Registration.Request(token, null, null, null);
+        var ready = new CyclicBarrier(2);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Callable<Boolean> attempt = () -> {
+                var registration = registration(true, false);
+                registration.begin(request);
+                ready.await(5, TimeUnit.SECONDS);
+                try {
+                    registration.complete(request, credential(UUID.randomUUID().toString()));
+                    return true;
+                } catch (RefusedException refused) {
+                    return false;
+                }
+            };
+            var results = pool.invokeAll(List.of(attempt, attempt));
+            assertNotEquals(results.getFirst().get(), results.getLast().get());
+        }
+        assertEquals(1, users.find("bob").orElseThrow().credentials().size());
     }
 
     @Test
@@ -94,10 +163,13 @@ class RegistrationTest {
     }
 
     private Registration registration(boolean enabled, boolean open) {
-        var settings = new PasskeySettings(enabled, open, 500, Optional.empty(),
+        return new Registration(new AuthConfig(settings(enabled, open), users), users);
+    }
+
+    private PasskeySettings settings(boolean enabled, boolean open) {
+        return new PasskeySettings(enabled, open, 500, Optional.empty(),
                 ViewAccess.DefaultAccess.SIGNED_IN, List.of(), Optional.empty(), Optional.empty(), Optional.empty(), dir,
                 "http://localhost", Optional.of("ABCD-1234"));
-        return new Registration(new AuthConfig(settings, users), users);
     }
 
     private static Registration.Request named(String username) {

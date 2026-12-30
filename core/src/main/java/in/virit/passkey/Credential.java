@@ -19,9 +19,29 @@ public record Credential(
         UUID aaguid,
         String label,
         Instant createdAt,
-        byte[] attestationObject) {
+        byte[] attestationObject,
+        String registrationId) {
+
+    /** A fresh server-side identity for each enrollment, even if a credential id is reused. */
+    public Credential(String credentialId, byte[] publicKey, long publicKeyAlgorithm, long counter,
+                      UUID aaguid, String label, Instant createdAt, byte[] attestationObject) {
+        this(credentialId, publicKey, publicKeyAlgorithm, counter, aaguid, label, createdAt, attestationObject,
+                UUID.randomUUID().toString());
+    }
+
+    public Credential {
+        if (registrationId == null) {
+            registrationId = UUID.randomUUID().toString();
+        }
+    }
+
+    public Credential withLabel(String name) {
+        return new Credential(credentialId, publicKey, publicKeyAlgorithm, counter, aaguid, name, createdAt,
+                attestationObject, registrationId);
+    }
 
     public Credential withCounter(long newCounter) {
-        return new Credential(credentialId, publicKey, publicKeyAlgorithm, newCounter, aaguid, label, createdAt, attestationObject);
+        return new Credential(credentialId, publicKey, publicKeyAlgorithm, newCounter, aaguid, label, createdAt,
+                attestationObject, registrationId);
     }
 }

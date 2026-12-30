@@ -20,10 +20,13 @@ import java.util.regex.Pattern;
  */
 public class Registration {
 
-    /** Answers a GET with the creation options; an invitation's token follows as a path segment. */
+    /** Answers a GET with the creation options. */
     public static final String OPTIONS_PATH = "/passkey/register-options";
-    /** Takes a POST of the created credential; an invitation's token follows as a path segment. */
+    /** Takes a POST of the created credential. */
     public static final String REGISTER_PATH = "/passkey/register";
+
+    /** Kept out of request URLs and ordinary access logs. */
+    public static final String INVITE_HEADER = "Passkey-Invite";
 
     /** The request header that carries the {@link SetupCode} to both. */
     public static final String SETUP_CODE_HEADER = "Passkey-Setup-Code";
@@ -65,7 +68,7 @@ public class Registration {
      * @throws RefusedException if this visitor may not register
      */
     public Account begin(Request request) {
-        Target target = target(request);
+        User target = target(request);
         rememberDisplayName(target.username(), request.displayName());
         return new Account(target.username(), target.displayName());
     }
@@ -77,22 +80,13 @@ public class Registration {
      *
      * @throws RefusedException if this visitor may no longer register
      */
-    public synchronized User complete(Request request, Credential credential) {
-        Target target = target(request);
-        if (!target.newAccount()) {
-            users.ensureUser(target.username(), target.displayName(), target.roles());
-        } else if (!users.createIfAbsent(target.username(), target.displayName(), target.roles())) {
-            throw new RefusedException("username.taken");
-        }
-        users.addCredential(target.username(), credential);
-        if (request.token() != null) {
-            users.consumeInvite(request.token());
-        }
-        pendingDisplayNames.remove(target.username());
-        return users.find(target.username()).orElseThrow();
+    public User complete(Request request, Credential credential) {
+        User user = users.register(() -> target(request), credential, request.token());
+        pendingDisplayNames.remove(user.username());
+        return user;
     }
 
-    private Target target(Request request) {
+    private User target(Request request) {
         if (!auth.authEnabled()) {
             throw new RefusedException("Sign-in is not in use.");
         }
@@ -101,18 +95,20 @@ public class Registration {
                     .orElseThrow(() -> new RefusedException("invitation.invalid.text"));
             // The account as it is now: its roles may have changed since the link was made
             return users.find(invite.username())
-                    .map(user -> new Target(user.username(), user.displayName(), user.roles(), false))
                     .orElseThrow(() -> new RefusedException("invitation.invalid.text"));
         }
         String username = request.username() == null ? "" : request.username().trim();
         if (auth.bootstrapMode()) {
             requireNoProblem(setupCodeProblem(request.setupCode()));
             requireNoProblem(nameProblem(username));
-            return new Target(username, displayName(request, username), Set.of(User.ADMIN, User.USER), false);
+            if (users.taken(username)) {
+                throw new RefusedException("username.taken");
+            }
+            return User.of(username, displayName(request, username), Set.of(User.ADMIN, User.USER));
         }
         if (auth.openRegistration()) {
             requireNoProblem(openRegistrationProblem(username));
-            return new Target(username, displayName(request, username), Set.of(User.USER), true);
+            return User.of(username, displayName(request, username), Set.of(User.USER));
         }
         throw new RefusedException("Registration is only possible through an invitation link.");
     }
@@ -174,9 +170,5 @@ public class Registration {
         if (displayName != null && !displayName.isBlank() && pendingDisplayNames.size() < 1000) {
             pendingDisplayNames.put(username, new PendingName(displayName, now));
         }
-    }
-
-    /** {@code newAccount}: the username is claimed by this registration rather than given beforehand. */
-    private record Target(String username, String displayName, Set<String> roles, boolean newAccount) {
     }
 }

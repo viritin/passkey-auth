@@ -11,14 +11,13 @@ import com.vaadin.flow.server.auth.AnonymousAllowed;
 
 import org.vaadin.firitin.components.button.DefaultButton;
 
-import java.util.List;
 import java.util.Optional;
 
 import static in.virit.passkey.Texts.text;
 
 /**
  * The page an invited user opens from their registration link
- * ({@code /register?token=...}) to enroll their own passkey. The token is
+ * ({@code /register#token=...}) to enroll their own passkey. The token is
  * validated server-side here so the invitee sees who the invitation is for, or a
  * clear message when the link is spent or expired.
  */
@@ -36,11 +35,12 @@ public class RegisterView extends StandalonePage implements BeforeEnterObserver,
 
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
-        String token = event.getLocation().getQueryParameters().getParameters()
-                .getOrDefault("token", List.of()).stream().findFirst().orElse(null);
-        Optional<InviteToken> invite = token == null ? Optional.empty()
-                : users.findInvite(token).filter(InviteToken::valid);
         removeAll();
+        PasskeyClient.linkParameter("token", this::showInvitation);
+    }
+
+    private void showInvitation(String token) {
+        Optional<InviteToken> invite = users.findInvite(token).filter(InviteToken::valid);
         add(invite.map(i -> (PageCard) new InviteCard(header.create(), token, i))
                 .orElseGet(() -> new InvalidCard(header.create())));
     }
@@ -61,9 +61,7 @@ public class RegisterView extends StandalonePage implements BeforeEnterObserver,
         static class RegisterButton extends DefaultButton {
             RegisterButton(String token, InviteToken invite) {
                 super(text("invitation.button"), e -> PasskeyClient.register(
-                                Registration.OPTIONS_PATH + "/" + token,
-                                Registration.REGISTER_PATH + "/" + token,
-                                invite.username(), invite.displayName(), null)
+                                invite.username(), invite.displayName(), null, token)
                         .whenComplete((ok, err) -> {
                             UI ui = UI.getCurrent();
                             ui.access(() -> {

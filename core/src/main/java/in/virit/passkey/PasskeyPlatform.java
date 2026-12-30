@@ -14,7 +14,8 @@ public interface PasskeyPlatform {
     Endpoints endpoints();
 
     sealed interface Visitor {
-        record SignedIn(String username) implements Visitor {
+        /** The server-side id of the passkey registration used to sign in. */
+        record SignedIn(String registrationId) implements Visitor {
         }
 
         record Anonymous() implements Visitor {

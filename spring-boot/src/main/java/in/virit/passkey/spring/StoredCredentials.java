@@ -5,6 +5,7 @@ import com.webauthn4j.data.attestation.AttestationObject;
 import com.webauthn4j.data.attestation.authenticator.AttestedCredentialData;
 import in.virit.passkey.Credential;
 import in.virit.passkey.UnknownPasskeyException;
+import in.virit.passkey.User;
 import in.virit.passkey.UserStore;
 import org.springframework.security.web.webauthn.api.Bytes;
 import org.springframework.security.web.webauthn.api.CredentialRecord;
@@ -23,7 +24,7 @@ import java.util.Set;
 
 /**
  * Lets Spring Security look up users and passkeys in the {@link UserStore}. Its
- * user ids are the usernames; they stay on the server, as {@link PasskeyRegistrationFilter}
+ * user ids identify individual enrollments; they stay on the server, as {@link PasskeyRegistrationFilter}
  * gives authenticators a random one. Passkeys are added by that filter, not
  * through here: saving only updates the counter of a known one.
  */
@@ -50,17 +51,16 @@ class StoredCredentials implements UserCredentialRepository {
     public CredentialRecord findByCredentialId(Bytes credentialId) {
         return users.findByCredentialId(credentialId.toBase64UrlString())
                 .filter(located -> located.credential().attestationObject() != null)
-                .map(located -> record(located.username(), located.credential()))
+                .map(located -> record(located.credential()))
                 .orElse(null);
     }
 
     @Override
     public List<CredentialRecord> findByUserId(Bytes userId) {
-        String username = username(userId);
-        return users.find(username).stream()
+        return users.findByRegistrationId(registrationId(userId)).stream()
                 .flatMap(user -> user.credentials().stream())
                 .filter(credential -> credential.attestationObject() != null)
-                .map(credential -> record(username, credential)).toList();
+                .map(this::record).toList();
     }
 
     @Override
@@ -77,11 +77,11 @@ class StoredCredentials implements UserCredentialRepository {
                 verified.getAttestationObject().getBytes());
     }
 
-    private CredentialRecord record(String username, Credential credential) {
+    private CredentialRecord record(Credential credential) {
         return ImmutableCredentialRecord.builder()
                 .credentialType(PublicKeyCredentialType.PUBLIC_KEY)
                 .credentialId(Bytes.fromBase64(credential.credentialId()))
-                .userEntityUserId(userId(username))
+                .userEntityUserId(userId(credential.registrationId()))
                 .publicKey(new ImmutablePublicKeyCose(converter.getCborConverter()
                         .writeValueAsBytes(attested(credential.attestationObject()).getCOSEKey())))
                 .signatureCount(credential.counter())
@@ -97,29 +97,35 @@ class StoredCredentials implements UserCredentialRepository {
                 .getAuthenticatorData().getAttestedCredentialData();
     }
 
-    private static Bytes userId(String username) {
-        return new Bytes(username.getBytes(StandardCharsets.UTF_8));
+    private static Bytes userId(String registrationId) {
+        return new Bytes(registrationId.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String username(Bytes userId) {
+    static String registrationId(Bytes userId) {
         return new String(userId.getBytes(), StandardCharsets.UTF_8);
     }
 
-    static PublicKeyCredentialUserEntity entity(String username, String displayName) {
+    static PublicKeyCredentialUserEntity entity(User user, String registrationId) {
+        String display = user.displayName();
         return ImmutablePublicKeyCredentialUserEntity.builder()
-                .id(userId(username)).name(username).displayName(displayName).build();
+                .id(userId(registrationId)).name(user.username())
+                .displayName(display == null || display.isBlank() ? user.username() : display).build();
     }
 
     /** The users as Spring Security's WebAuthn sees them; also those about to register. */
     class Users implements PublicKeyCredentialUserEntityRepository {
         @Override
         public PublicKeyCredentialUserEntity findById(Bytes id) {
-            return users.find(username(id)).map(user -> entity(user.username(), user.displayName())).orElse(null);
+            String registrationId = registrationId(id);
+            return users.findByRegistrationId(registrationId).map(user -> entity(user, registrationId)).orElse(null);
         }
 
         @Override
         public PublicKeyCredentialUserEntity findByUsername(String username) {
-            return entity(username, username);
+            return users.find(username).filter(user -> !user.credentials().isEmpty())
+                    .map(user -> entity(user, user.credentials().getFirst().registrationId()))
+                    .orElseGet(() -> ImmutablePublicKeyCredentialUserEntity.builder()
+                            .id(Bytes.random()).name(username).displayName(username).build());
         }
 
         @Override

@@ -86,7 +86,7 @@ public class PasskeyBeans {
             try {
                 SecurityIdentity identity = Arc.container().instance(SecurityIdentity.class).get();
                 return identity == null || identity.isAnonymous()
-                        ? new Visitor.Anonymous() : new Visitor.SignedIn(identity.getPrincipal().getName());
+                        ? new Visitor.Anonymous() : new Visitor.SignedIn(identity.getAttribute(PasskeyIdentity.REGISTRATION_ID));
             } catch (RuntimeException e) {
                 return new Visitor.Unknown();
             }

@@ -45,10 +45,10 @@ class SignIns extends OncePerRequestFilter implements UserDetailsService {
         return new org.springframework.security.core.userdetails.User(username, "", roles(user).toList());
     }
 
-    Authentication authentication(User user) {
+    Authentication authentication(User user, String registrationId) {
         Collection<GrantedAuthority> authorities = Stream.concat(roles(user),
                 Stream.of(FactorGrantedAuthority.fromAuthority(FactorGrantedAuthority.WEBAUTHN_AUTHORITY))).toList();
-        return new WebAuthnAuthentication(StoredCredentials.entity(user.username(), user.displayName()), authorities);
+        return new WebAuthnAuthentication(StoredCredentials.entity(user, registrationId), authorities);
     }
 
     private static Stream<GrantedAuthority> roles(User user) {
@@ -59,13 +59,15 @@ class SignIns extends OncePerRequestFilter implements UserDetailsService {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (SecurityContextHolder.getContext().getAuthentication() instanceof WebAuthnAuthentication signedIn) {
-            var user = users.find(signedIn.getName());
+            String registrationId = StoredCredentials.registrationId(signedIn.getPrincipal().getId());
+            var user = users.findByRegistrationId(registrationId)
+                    .filter(account -> account.username().equals(signedIn.getName()));
             if (user.isEmpty()) {
                 setAuthentication(null);
                 request.getSession().removeAttribute(
                         HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
             } else if (!hasRolesOf(signedIn, user.get())) {
-                setAuthentication(authentication(user.get()));
+                setAuthentication(authentication(user.get(), registrationId));
             }
         }
         chain.doFilter(request, response);
