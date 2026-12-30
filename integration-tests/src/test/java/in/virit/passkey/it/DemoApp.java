@@ -19,7 +19,7 @@ class DemoApp implements AutoCloseable {
 
     enum Platform {
         QUARKUS("../demo-quarkus/target/quarkus-app/quarkus-run.jar", "quarkus.http.port"),
-        SPRING_BOOT("../demo-spring-boot/target/passkey-auth-demo-spring-boot-0.1.0-SNAPSHOT.jar", "server.port");
+        SPRING_BOOT("../demo-spring-boot/target/passkey-auth-demo-spring-boot.jar", "server.port");
 
         private final Path jar;
         private final String portProperty;

@@ -14,8 +14,7 @@ There are no passwords to store, leak or reset, and no mail server, database or
 outside identity service to run. Users are kept as **plain JSON files**. It is meant for
 applications that run on **one server**; with several, use a real identity provider.
 
-> Not on Maven Central yet, and names may still change. Install it with
-> `./mvnw -f passkey-auth/pom.xml install` from the repository root.
+> A young library: names may still change before 1.0.
 
 ## Quick start
 
@@ -25,7 +24,7 @@ applications that run on **one server**; with several, use a real identity provi
 <dependency>
     <groupId>in.virit</groupId>
     <artifactId>passkey-auth-spring-boot</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 ```
 
@@ -35,7 +34,7 @@ applications that run on **one server**; with several, use a real identity provi
 <dependency>
     <groupId>in.virit</groupId>
     <artifactId>passkey-auth-quarkus</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
 </dependency>
 ```
 
@@ -68,13 +67,13 @@ Two small complete applications to copy from:
 [demo-spring-boot](demo-spring-boot) and [demo-quarkus](demo-quarkus).
 
 ```sh
-./mvnw -f passkey-auth/pom.xml install -DskipTests -DskipITs
-java -jar passkey-auth/demo-spring-boot/target/passkey-auth-demo-spring-boot-0.1.0-SNAPSHOT.jar
-java -jar passkey-auth/demo-quarkus/target/quarkus-app/quarkus-run.jar
+./mvnw install -DskipTests -DskipITs
+java -jar demo-spring-boot/target/passkey-auth-demo-spring-boot.jar
+java -jar demo-quarkus/target/quarkus-app/quarkus-run.jar
 ```
 
-Or in development mode, in the demo's folder, `../../mvnw spring-boot:run` or
-`../../mvnw quarkus:dev`.
+Or in development mode, in the demo's folder, `../mvnw spring-boot:run` or
+`../mvnw quarkus:dev`.
 
 ## Taking it to production
 
@@ -246,5 +245,22 @@ The files are the same on both, so an application can change its framework and k
 users. The exception is passkeys registered before version 0.1, which work on Quarkus only.
 
 ```sh
-./mvnw -f passkey-auth/pom.xml verify
+./mvnw verify
 ```
+
+The browser tests are part of it. JDK 21 or newer is enough.
+
+### Releasing
+
+```sh
+./mvnw release:prepare release:perform
+```
+
+`prepare` runs all the tests, the demos included, and tags the version. `perform`
+publishes the libraries to Maven Central with the `release` profile, which leaves the
+demos and the integration tests out. It needs a GPG key, and the Central Portal's token
+as the server `central` in `~/.m2/settings.xml`.
+
+## License
+
+[Apache License 2.0](LICENSE)

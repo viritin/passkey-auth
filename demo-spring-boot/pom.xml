@@ -44,6 +44,8 @@
         </dependency>
     </dependencies>
     <build>
+        <!-- No version: the integration tests and the README start it by name. -->
+        <finalName>${project.artifactId}</finalName>
         <plugins>
             <plugin>
                 <groupId>com.vaadin</groupId>
